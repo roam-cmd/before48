@@ -1,0 +1,128 @@
+import * as Crypto from "expo-crypto";
+import * as SecureStore from "expo-secure-store";
+
+const DEVICE_ID_KEY = "dropdate_device_id";
+const GEMINI_KEY = "dropdate_gemini_key";
+const OPENAI_KEY = "dropdate_openai_key";
+const OPENROUTER_KEY = "dropdate_openrouter_key";
+const API_BASE_URL_OVERRIDE_KEY = "dropdate_api_base_url_override";
+const NOTIFICATION_MAP_KEY = "dropdate_notification_ids";
+
+const DEFAULT_API_BASE_URL = "http://10.0.2.2:8000";
+
+export interface StoredVisionKeys {
+  geminiKey: string | null;
+  openaiKey: string | null;
+  openrouterKey: string | null;
+}
+
+function normalizeOptionalSecret(value: string | null | undefined): string | null {
+  if (!value) {
+    return null;
+  }
+  const trimmed = value.trim();
+  return trimmed.length > 0 ? trimmed : null;
+}
+
+export async function getOrCreateDeviceId(): Promise<string> {
+  const existing = await SecureStore.getItemAsync(DEVICE_ID_KEY);
+  if (existing && existing.trim().length >= 8) {
+    return existing.trim();
+  }
+  const generated = Crypto.randomUUID();
+  await SecureStore.setItemAsync(DEVICE_ID_KEY, generated);
+  return generated;
+}
+
+export async function getVisionKeys(): Promise<StoredVisionKeys> {
+  const [geminiKey, openaiKey, openrouterKey] = await Promise.all([
+    SecureStore.getItemAsync(GEMINI_KEY),
+    SecureStore.getItemAsync(OPENAI_KEY),
+    SecureStore.getItemAsync(OPENROUTER_KEY),
+  ]);
+  return {
+    geminiKey: normalizeOptionalSecret(geminiKey),
+    openaiKey: normalizeOptionalSecret(openaiKey),
+    openrouterKey: normalizeOptionalSecret(openrouterKey),
+  };
+}
+
+export async function saveVisionKeys(keys: StoredVisionKeys): Promise<void> {
+  const pairs: [string, string | null][] = [
+    [GEMINI_KEY, normalizeOptionalSecret(keys.geminiKey)],
+    [OPENAI_KEY, normalizeOptionalSecret(keys.openaiKey)],
+    [OPENROUTER_KEY, normalizeOptionalSecret(keys.openrouterKey)],
+  ];
+
+  await Promise.all(
+    pairs.map(([storeKey, value]) =>
+      value === null
+        ? SecureStore.deleteItemAsync(storeKey)
+        : SecureStore.setItemAsync(storeKey, value),
+    ),
+  );
+}
+
+export async function hasAnyVisionKey(): Promise<boolean> {
+  const keys = await getVisionKeys();
+  return Boolean(keys.geminiKey || keys.openaiKey || keys.openrouterKey);
+}
+
+export function getEnvApiBaseUrl(): string {
+  const envUrl = process.env.EXPO_PUBLIC_API_BASE_URL?.trim().replace(/\/+$/, "");
+  return envUrl && envUrl.length > 0 ? envUrl : DEFAULT_API_BASE_URL;
+}
+
+export async function getApiBaseUrlOverride(): Promise<string | null> {
+  const stored = await SecureStore.getItemAsync(API_BASE_URL_OVERRIDE_KEY);
+  return normalizeOptionalSecret(stored);
+}
+
+export async function saveApiBaseUrlOverride(url: string | null): Promise<void> {
+  const normalized = normalizeOptionalSecret(url)?.replace(/\/+$/, "") ?? null;
+  if (normalized === null) {
+    await SecureStore.deleteItemAsync(API_BASE_URL_OVERRIDE_KEY);
+  } else {
+    await SecureStore.setItemAsync(API_BASE_URL_OVERRIDE_KEY, normalized);
+  }
+}
+
+export async function getApiBaseUrl(): Promise<string> {
+  const override = await getApiBaseUrlOverride();
+  return override ?? getEnvApiBaseUrl();
+}
+
+export async function getNotificationMap(): Promise<Record<string, string>> {
+  const raw = await SecureStore.getItemAsync(NOTIFICATION_MAP_KEY);
+  if (!raw) {
+    return {};
+  }
+  try {
+    const parsed: unknown = JSON.parse(raw);
+    if (typeof parsed !== "object" || parsed === null || Array.isArray(parsed)) {
+      return {};
+    }
+    const result: Record<string, string> = {};
+    for (const [k, v] of Object.entries(parsed)) {
+      if (typeof v === "string" && v.length > 0) {
+        result[k] = v;
+      }
+    }
+    return result;
+  } catch {
+    return {};
+  }
+}
+
+export async function setScheduledNotificationId(
+  itemId: string,
+  notificationId: string | null,
+): Promise<void> {
+  const current = await getNotificationMap();
+  if (notificationId === null) {
+    delete current[itemId];
+  } else {
+    current[itemId] = notificationId;
+  }
+  await SecureStore.setItemAsync(NOTIFICATION_MAP_KEY, JSON.stringify(current));
+}

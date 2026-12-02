@@ -1,0 +1,22 @@
+# Environments & secrets
+.env
+.env.*
+!.env.example
+
+# Python / uv
+.venv/
+__pycache__/
+*.py[cod]
+.pytest_cache/
+.ruff_cache/
+
+# Local storage & test DBs
+uploads/
+*.db
+*.sqlite3
+
+# Frontend / Expo
+frontend/node_modules/
+frontend/.expo/
+frontend/dist/
+frontend/android/
