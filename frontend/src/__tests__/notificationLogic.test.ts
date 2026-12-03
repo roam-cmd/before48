@@ -1,11 +1,16 @@
 import { describe, expect, it } from "vitest";
 
-import { computeKillSwitchSchedule } from "../services/notificationLogic";
+import {
+  computeDailyTasksSummarySchedule,
+  computeEventReminderSchedule,
+  computeKillSwitchSchedule,
+  formatLeadTimeLabel,
+} from "../services/notificationLogic";
 
 describe("computeKillSwitchSchedule", () => {
   const now = new Date("2026-12-02T12:00:00Z");
 
-  it("schedules 48h prior when more than 48h remains", () => {
+  it("schedules 48h prior by default when more than 48h remains", () => {
     const result = computeKillSwitchSchedule(
       {
         item_type: "kill_switch",
@@ -18,15 +23,36 @@ describe("computeKillSwitchSchedule", () => {
     expect(result.kind).toBe("scheduled_48h");
     if (result.kind === "scheduled_48h") {
       expect(result.triggerAt.toISOString()).toBe("2026-12-04T12:00:00.000Z");
+      expect(result.leadHours).toBe(48);
     }
   });
 
-  it("returns urgent reminder when < 48h remains", () => {
+  it("supports custom lead times such as 1 week (168h)", () => {
     const result = computeKillSwitchSchedule(
       {
         item_type: "kill_switch",
         is_canceled: false,
-        charge_date: "2026-12-03T12:00:00Z", // 24h left
+        charge_date: "2026-12-20T12:00:00Z",
+        is_all_day: true,
+        alert_lead_hours: 168,
+      },
+      now,
+    );
+    expect(result.kind).toBe("scheduled_48h");
+    if (result.kind === "scheduled_48h") {
+      expect(result.triggerAt.toISOString()).toBe("2026-12-13T12:00:00.000Z");
+      expect(result.leadHours).toBe(168);
+    }
+    expect(formatLeadTimeLabel(168)).toBe("1 week");
+    expect(formatLeadTimeLabel(720)).toBe("1 month");
+  });
+
+  it("returns urgent reminder when less than lead time remains", () => {
+    const result = computeKillSwitchSchedule(
+      {
+        item_type: "kill_switch",
+        is_canceled: false,
+        charge_date: "2026-12-03T12:00:00Z",
         is_all_day: false,
       },
       now,
@@ -74,5 +100,51 @@ describe("computeKillSwitchSchedule", () => {
         now,
       ).kind,
     ).toBe("none");
+  });
+});
+
+describe("computeEventReminderSchedule", () => {
+  const now = new Date("2026-12-02T12:00:00Z");
+
+  it("schedules 3 days (72h) before an upcoming event", () => {
+    const result = computeEventReminderSchedule(
+      {
+        item_type: "event",
+        event_start: "2026-12-10T12:00:00Z",
+        is_all_day: false,
+      },
+      now,
+    );
+    expect(result.kind).toBe("scheduled_3d");
+    if (result.kind === "scheduled_3d") {
+      expect(result.triggerAt.toISOString()).toBe("2026-12-07T12:00:00.000Z");
+    }
+  });
+});
+
+describe("computeDailyTasksSummarySchedule", () => {
+  it("schedules 6:00 PM today when incomplete daily tasks exist before 18:00", () => {
+    const now = new Date(2026, 11, 3, 14, 0, 0, 0);
+    const result = computeDailyTasksSummarySchedule(
+      [
+        { item_type: "task", repeat_frequency: "daily", is_completed: false },
+        { item_type: "task", repeat_frequency: "daily", is_completed: true },
+        { item_type: "task", repeat_frequency: "weekly", is_completed: false },
+      ],
+      now,
+    );
+    expect(result.kind).toBe("scheduled");
+    expect(result.incompleteCount).toBe(1);
+    expect(result.triggerAt?.getHours()).toBe(18);
+    expect(result.triggerAt?.getDate()).toBe(3);
+  });
+
+  it("returns none when all daily tasks are completed", () => {
+    const now = new Date(2026, 11, 3, 14, 0, 0, 0);
+    const result = computeDailyTasksSummarySchedule(
+      [{ item_type: "task", repeat_frequency: "daily", is_completed: true }],
+      now,
+    );
+    expect(result.kind).toBe("none");
   });
 });

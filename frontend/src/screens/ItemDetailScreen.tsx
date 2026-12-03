@@ -3,10 +3,9 @@ import DateTimePicker, {
 } from "@react-native-community/datetimepicker";
 import type { NativeStackScreenProps } from "@react-navigation/native-stack";
 import * as Linking from "expo-linking";
-import React, { useCallback, useEffect, useMemo, useState } from "react";
+import React, { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import {
   ActivityIndicator,
-  Alert,
   Image,
   Platform,
   Pressable,
@@ -26,11 +25,18 @@ import {
   listItems,
   updateItem,
 } from "../api/client";
+import { ConfirmModal, type ConfirmModalTone } from "../components/ConfirmModal";
 import { type ProofImageSource, ProofZoomModal } from "../components/ProofZoomModal";
 import type { RootStackParamList } from "../navigation/types";
 import { exportItemIcs } from "../services/icsExportService";
 import { deleteLocalProof, getLocalProofUri } from "../services/localProofStorage";
-import { computeKillSwitchSchedule } from "../services/notificationLogic";
+import {
+  computeEventReminderSchedule,
+  computeKillSwitchSchedule,
+  DEFAULT_KILL_SWITCH_LEAD_HOURS,
+  formatLeadTimeLabel,
+  KILL_SWITCH_LEAD_PRESETS,
+} from "../services/notificationLogic";
 import {
   cancelItemNotification,
   syncItemNotification,
@@ -109,11 +115,24 @@ export function ItemDetailScreen({ route, navigation }: Props): React.JSX.Elemen
     initialItem?.charge_date ? new Date(initialItem.charge_date) : defaultDate,
   );
   const [cancelUrl, setCancelUrl] = useState<string>(initialItem?.cancel_url ?? "");
+  const [alertLeadHours, setAlertLeadHours] = useState<number>(
+    initialItem?.alert_lead_hours ?? DEFAULT_KILL_SWITCH_LEAD_HOURS,
+  );
+  const [customLeadDaysText, setCustomLeadDaysText] = useState<string>("");
   const [isCanceled, setIsCanceled] = useState<boolean>(initialItem?.is_canceled ?? false);
   const [isCompleted, setIsCompleted] = useState<boolean>(initialItem?.is_completed ?? false);
   const [linkedEventId, setLinkedEventId] = useState<string | null>(
     initialItem?.linked_event_id ?? null,
   );
+  const [dialog, setDialog] = useState<{
+    title: string;
+    message: string;
+    tone: ConfirmModalTone;
+    confirmLabel: string;
+    cancelLabel: string | null;
+    onConfirm: () => void;
+  } | null>(null);
+  const allowLeaveRef = useRef<boolean>(false);
 
   const [repeatFrequency, setRepeatFrequency] = useState<RepeatFrequency>(
     initialItem?.repeat_frequency ?? "none",
@@ -141,6 +160,8 @@ export function ItemDetailScreen({ route, navigation }: Props): React.JSX.Elemen
     setNotes(loaded.notes ?? "");
     setChargeDate(loaded.charge_date ? new Date(loaded.charge_date) : new Date());
     setCancelUrl(loaded.cancel_url ?? "");
+    setAlertLeadHours(loaded.alert_lead_hours ?? DEFAULT_KILL_SWITCH_LEAD_HOURS);
+    setCustomLeadDaysText("");
     setIsCanceled(loaded.is_canceled);
     setIsCompleted(loaded.is_completed);
     setLinkedEventId(loaded.linked_event_id);
@@ -185,11 +206,18 @@ export function ItemDetailScreen({ route, navigation }: Props): React.JSX.Elemen
         }
       } catch (err) {
         if (active) {
-          Alert.alert(
-            "Error",
-            err instanceof Error ? err.message : "Could not load item.",
-          );
-          navigation.goBack();
+          setDialog({
+            title: "Could Not Load Item",
+            message: err instanceof Error ? err.message : "Could not load item.",
+            tone: "warning",
+            confirmLabel: "Go Back",
+            cancelLabel: null,
+            onConfirm: () => {
+              setDialog(null);
+              allowLeaveRef.current = true;
+              navigation.goBack();
+            },
+          });
         }
       } finally {
         if (active) {
@@ -248,34 +276,70 @@ export function ItemDetailScreen({ route, navigation }: Props): React.JSX.Elemen
     }
   };
 
-  const handleSave = async () => {
-    const trimmedTitle = title.trim();
-    if (!trimmedTitle) {
-      Alert.alert("Validation Error", "Title cannot be empty.");
-      return;
+  const isDirty = useMemo(() => {
+    if (isCreateMode) {
+      return title.trim().length > 0 || notes.trim().length > 0 || venue.trim().length > 0;
     }
-    if (
-      (itemType === "event" || itemType === "task") &&
-      eventEnd &&
-      eventEnd.getTime() < eventStart.getTime()
-    ) {
-      Alert.alert("Validation Error", "End time cannot precede start time.");
-      return;
+    if (!item) {
+      return false;
     }
-    const trimmedUrl = cancelUrl.trim();
-    if (itemType === "kill_switch" && trimmedUrl && !isValidHttpUrl(trimmedUrl)) {
-      Alert.alert("Validation Error", "Enter a valid http:// or https:// cancellation URL.");
-      return;
-    }
+    return (
+      itemType !== item.item_type ||
+      title.trim() !== item.title ||
+      isAllDay !== item.is_all_day ||
+      venue.trim() !== (item.venue ?? "") ||
+      notes.trim() !== (item.notes ?? "") ||
+      cancelUrl.trim() !== (item.cancel_url ?? "") ||
+      alertLeadHours !== (item.alert_lead_hours ?? DEFAULT_KILL_SWITCH_LEAD_HOURS) ||
+      isCanceled !== item.is_canceled ||
+      isCompleted !== item.is_completed ||
+      linkedEventId !== item.linked_event_id ||
+      repeatFrequency !== item.repeat_frequency ||
+      repeatIntervalText.trim() !== String(item.repeat_interval)
+    );
+  }, [
+    alertLeadHours,
+    cancelUrl,
+    isAllDay,
+    isCanceled,
+    isCompleted,
+    isCreateMode,
+    item,
+    itemType,
+    linkedEventId,
+    notes,
+    repeatFrequency,
+    repeatIntervalText,
+    title,
+    venue,
+  ]);
 
+  useEffect(() => {
+    const unsubscribe = navigation.addListener("beforeRemove", (e) => {
+      if (allowLeaveRef.current || !isDirty || saving) {
+        return;
+      }
+      e.preventDefault();
+      setDialog({
+        title: "Discard Unsaved Changes?",
+        message: "You have unsaved edits on this item. Leave without saving?",
+        tone: "warning",
+        confirmLabel: "Discard",
+        cancelLabel: "Keep Editing",
+        onConfirm: () => {
+          setDialog(null);
+          allowLeaveRef.current = true;
+          navigation.dispatch(e.data.action);
+        },
+      });
+    });
+    return unsubscribe;
+  }, [isDirty, navigation, saving]);
+
+  const performSave = async () => {
+    const trimmedTitle = title.trim();
+    const trimmedUrl = cancelUrl.trim();
     const parsedInterval = Number.parseInt(repeatIntervalText.trim(), 10);
-    if (
-      repeatFrequency !== "none" &&
-      (Number.isNaN(parsedInterval) || parsedInterval < 1 || parsedInterval > 365)
-    ) {
-      Alert.alert("Validation Error", "Repeat interval must be a number between 1 and 365.");
-      return;
-    }
     const safeInterval = repeatFrequency === "none" ? 1 : parsedInterval;
     const effectiveRepeatUntil =
       repeatFrequency === "none" || !repeatUntil
@@ -283,6 +347,7 @@ export function ItemDetailScreen({ route, navigation }: Props): React.JSX.Elemen
         : formatLocalIsoWithOffset(repeatUntil);
 
     setSaving(true);
+    setDialog(null);
     try {
       let saved: ItemResponse;
       if (isCreateMode || !itemId) {
@@ -309,6 +374,7 @@ export function ItemDetailScreen({ route, navigation }: Props): React.JSX.Elemen
           const effectiveCharge = isAllDay ? normalizeDateOnlyRenewal(chargeDate) : chargeDate;
           createPayload.charge_date = formatLocalIsoWithOffset(effectiveCharge);
           createPayload.cancel_url = trimmedUrl || null;
+          createPayload.alert_lead_hours = alertLeadHours;
           createPayload.is_canceled = isCanceled;
         }
         saved = await createItem(createPayload);
@@ -335,27 +401,117 @@ export function ItemDetailScreen({ route, navigation }: Props): React.JSX.Elemen
           const effectiveCharge = isAllDay ? normalizeDateOnlyRenewal(chargeDate) : chargeDate;
           updatePayload.charge_date = formatLocalIsoWithOffset(effectiveCharge);
           updatePayload.cancel_url = trimmedUrl || null;
+          updatePayload.alert_lead_hours = alertLeadHours;
           updatePayload.is_canceled = isCanceled;
         }
         saved = await updateItem(itemId, updatePayload);
       }
 
       const alertResult = await syncItemNotification(saved);
-      if (saved.item_type === "kill_switch" && alertResult === "permission_denied") {
-        Alert.alert(
-          "Notifications Disabled",
-          "Item saved, but notification permission is disabled for 48h alerts.",
-        );
+      allowLeaveRef.current = true;
+      if (
+        (saved.item_type === "kill_switch" || saved.item_type === "event") &&
+        alertResult === "permission_denied"
+      ) {
+        setDialog({
+          title: "Notifications Disabled",
+          message:
+            "Item saved, but notification permission is disabled. Enable notifications in Settings to receive reminders.",
+          tone: "info",
+          confirmLabel: "OK",
+          cancelLabel: null,
+          onConfirm: () => {
+            setDialog(null);
+            navigation.goBack();
+          },
+        });
+        return;
       }
       navigation.goBack();
     } catch (err) {
-      Alert.alert(
-        "Save Failed",
-        err instanceof Error ? err.message : "Could not save changes.",
-      );
+      setDialog({
+        title: "Save Failed",
+        message: err instanceof Error ? err.message : "Could not save changes.",
+        tone: "warning",
+        confirmLabel: "OK",
+        cancelLabel: null,
+        onConfirm: () => setDialog(null),
+      });
     } finally {
       setSaving(false);
     }
+  };
+
+  const handleSave = () => {
+    const trimmedTitle = title.trim();
+    if (!trimmedTitle) {
+      setDialog({
+        title: "Validation Error",
+        message: "Title cannot be empty.",
+        tone: "warning",
+        confirmLabel: "OK",
+        cancelLabel: null,
+        onConfirm: () => setDialog(null),
+      });
+      return;
+    }
+    if (
+      (itemType === "event" || itemType === "task") &&
+      eventEnd &&
+      eventEnd.getTime() < eventStart.getTime()
+    ) {
+      setDialog({
+        title: "Validation Error",
+        message: "End time cannot precede start time.",
+        tone: "warning",
+        confirmLabel: "OK",
+        cancelLabel: null,
+        onConfirm: () => setDialog(null),
+      });
+      return;
+    }
+    const trimmedUrl = cancelUrl.trim();
+    if (itemType === "kill_switch" && trimmedUrl && !isValidHttpUrl(trimmedUrl)) {
+      setDialog({
+        title: "Validation Error",
+        message: "Enter a valid http:// or https:// cancellation URL.",
+        tone: "warning",
+        confirmLabel: "OK",
+        cancelLabel: null,
+        onConfirm: () => setDialog(null),
+      });
+      return;
+    }
+
+    const parsedInterval = Number.parseInt(repeatIntervalText.trim(), 10);
+    if (
+      repeatFrequency !== "none" &&
+      (Number.isNaN(parsedInterval) || parsedInterval < 1 || parsedInterval > 365)
+    ) {
+      setDialog({
+        title: "Validation Error",
+        message: "Repeat interval must be a number between 1 and 365.",
+        tone: "warning",
+        confirmLabel: "OK",
+        cancelLabel: null,
+        onConfirm: () => setDialog(null),
+      });
+      return;
+    }
+
+    if (!isCreateMode) {
+      setDialog({
+        title: "Save Changes?",
+        message: `Update "${trimmedTitle}" and reschedule any active reminders?`,
+        tone: "primary",
+        confirmLabel: "Save Changes",
+        cancelLabel: "Cancel",
+        onConfirm: () => void performSave(),
+      });
+      return;
+    }
+
+    void performSave();
   };
 
   const handleExportIcs = async () => {
@@ -365,24 +521,42 @@ export function ItemDetailScreen({ route, navigation }: Props): React.JSX.Elemen
     try {
       await exportItemIcs(itemId);
     } catch (err) {
-      Alert.alert(
-        "Calendar Export Failed",
-        err instanceof Error ? err.message : "Could not export .ics file.",
-      );
+      setDialog({
+        title: "Calendar Export Failed",
+        message: err instanceof Error ? err.message : "Could not export .ics file.",
+        tone: "warning",
+        confirmLabel: "OK",
+        cancelLabel: null,
+        onConfirm: () => setDialog(null),
+      });
     }
   };
 
   const handleOpenCancelUrl = async () => {
     const trimmed = cancelUrl.trim();
     if (!trimmed) {
-      Alert.alert("No URL", "Add a cancellation URL first.");
+      setDialog({
+        title: "No URL",
+        message: "Add a cancellation URL first.",
+        tone: "info",
+        confirmLabel: "OK",
+        cancelLabel: null,
+        onConfirm: () => setDialog(null),
+      });
       return;
     }
     const normalized = trimmed.includes("://") ? trimmed : `https://${trimmed}`;
     try {
       await Linking.openURL(normalized);
     } catch {
-      Alert.alert("Could Not Open URL", `Unable to open ${normalized}`);
+      setDialog({
+        title: "Could Not Open URL",
+        message: `Unable to open ${normalized}`,
+        tone: "warning",
+        confirmLabel: "OK",
+        cancelLabel: null,
+        onConfirm: () => setDialog(null),
+      });
     }
   };
 
@@ -390,56 +564,94 @@ export function ItemDetailScreen({ route, navigation }: Props): React.JSX.Elemen
     if (!itemId) {
       return;
     }
-    Alert.alert("Delete Item", "Remove this item and its local screenshot?", [
-      { text: "Cancel", style: "cancel" },
-      {
-        text: "Delete",
-        style: "destructive",
-        onPress: () => {
-          void (async () => {
-            try {
-              await deleteItem(itemId);
-              deleteLocalProof(itemId);
-              await cancelItemNotification(itemId);
-              navigation.goBack();
-            } catch (err) {
-              Alert.alert(
-                "Delete Failed",
-                err instanceof Error ? err.message : "Could not delete item.",
-              );
-            }
-          })();
-        },
+    setDialog({
+      title: "Delete Item?",
+      message: "Remove this item and its local screenshot permanently?",
+      tone: "destructive",
+      confirmLabel: "Delete",
+      cancelLabel: "Cancel",
+      onConfirm: () => {
+        setDialog(null);
+        void (async () => {
+          try {
+            await deleteItem(itemId);
+            deleteLocalProof(itemId);
+            await cancelItemNotification(itemId);
+            allowLeaveRef.current = true;
+            navigation.goBack();
+          } catch (err) {
+            setDialog({
+              title: "Delete Failed",
+              message: err instanceof Error ? err.message : "Could not delete item.",
+              tone: "warning",
+              confirmLabel: "OK",
+              cancelLabel: null,
+              onConfirm: () => setDialog(null),
+            });
+          }
+        })();
       },
-    ]);
+    });
   };
 
   const scheduleSummary = useMemo(() => {
+    const parsedInt = Number.parseInt(repeatIntervalText.trim(), 10);
+    const safeInt = Number.isNaN(parsedInt) ? 1 : Math.max(1, parsedInt);
+
+    if (itemType === "event") {
+      const eventPlan = computeEventReminderSchedule({
+        item_type: "event",
+        event_start: eventStart.toISOString(),
+        is_all_day: isAllDay,
+        repeat_frequency: repeatFrequency,
+        repeat_interval: safeInt,
+        repeat_until: repeatUntil ? repeatUntil.toISOString() : null,
+      });
+      if (eventPlan.kind === "scheduled_3d") {
+        return `3-day Event reminder scheduled for ${eventPlan.triggerAt.toLocaleString()}`;
+      }
+      if (eventPlan.kind === "soon") {
+        return `Upcoming Event reminder scheduled for ${eventPlan.triggerAt.toLocaleString()}`;
+      }
+      return null;
+    }
+
     if (itemType !== "kill_switch") {
       return null;
     }
     const effectiveCharge = isAllDay ? normalizeDateOnlyRenewal(chargeDate) : chargeDate;
-    const parsedInt = Number.parseInt(repeatIntervalText.trim(), 10);
     const plan = computeKillSwitchSchedule({
       item_type: "kill_switch",
       is_canceled: isCanceled,
       charge_date: effectiveCharge.toISOString(),
       is_all_day: isAllDay,
+      alert_lead_hours: alertLeadHours,
       repeat_frequency: repeatFrequency,
-      repeat_interval: Number.isNaN(parsedInt) ? 1 : Math.max(1, parsedInt),
+      repeat_interval: safeInt,
       repeat_until: repeatUntil ? repeatUntil.toISOString() : null,
     });
+    const leadLabel = formatLeadTimeLabel(alertLeadHours);
     if (plan.kind === "none") {
-      return isCanceled ? "Canceled — 48h alert dismissed." : "No alert scheduled.";
+      return isCanceled ? `Canceled — ${leadLabel} alert dismissed.` : "No alert scheduled.";
     }
     if (plan.kind === "past_due") {
       return "Charge date is overdue — no alert scheduled.";
     }
     if (plan.kind === "urgent") {
-      return `Urgent (<48h left): reminder scheduled for ${plan.triggerAt.toLocaleString()}`;
+      return `Urgent (<${leadLabel} left): reminder scheduled for ${plan.triggerAt.toLocaleString()}`;
     }
-    return `48h Kill Switch alert scheduled for ${plan.triggerAt.toLocaleString()}`;
-  }, [chargeDate, isAllDay, isCanceled, itemType, repeatFrequency, repeatIntervalText, repeatUntil]);
+    return `Kill Switch alert (${leadLabel} before) scheduled for ${plan.triggerAt.toLocaleString()}`;
+  }, [
+    alertLeadHours,
+    chargeDate,
+    eventStart,
+    isAllDay,
+    isCanceled,
+    itemType,
+    repeatFrequency,
+    repeatIntervalText,
+    repeatUntil,
+  ]);
 
   if (loading) {
     return (
@@ -588,6 +800,12 @@ export function ItemDetailScreen({ route, navigation }: Props): React.JSX.Elemen
               placeholder="Optional venue or address"
               placeholderTextColor="#6F9488"
             />
+
+            {scheduleSummary ? (
+              <View style={styles.alertInfoBox}>
+                <Text style={styles.alertInfoText}>{scheduleSummary}</Text>
+              </View>
+            ) : null}
           </>
         ) : itemType === "task" ? (
           <>
@@ -728,6 +946,48 @@ export function ItemDetailScreen({ route, navigation }: Props): React.JSX.Elemen
               keyboardType="url"
             />
 
+            <Text style={styles.label}>Alert Lead Time (Default: 48h before)</Text>
+            <View style={styles.repeatRow}>
+              {KILL_SWITCH_LEAD_PRESETS.map((preset) => {
+                const active = alertLeadHours === preset.hours && !customLeadDaysText;
+                return (
+                  <Pressable
+                    key={preset.hours}
+                    style={[styles.repeatPill, active && styles.repeatPillActive]}
+                    onPress={() => {
+                      setAlertLeadHours(preset.hours);
+                      setCustomLeadDaysText("");
+                    }}
+                  >
+                    <Text
+                      style={[styles.repeatPillText, active && styles.repeatPillTextActive]}
+                    >
+                      {preset.label}
+                    </Text>
+                  </Pressable>
+                );
+              })}
+            </View>
+            <View style={styles.intervalRow}>
+              <Text style={styles.intervalLabel}>Or custom days before:</Text>
+              <TextInput
+                style={styles.intervalInput}
+                value={customLeadDaysText}
+                onChangeText={(txt) => {
+                  setCustomLeadDaysText(txt);
+                  const days = Number.parseInt(txt.trim(), 10);
+                  if (!Number.isNaN(days) && days >= 1 && days <= 90) {
+                    setAlertLeadHours(days * 24);
+                  }
+                }}
+                placeholder="e.g. 5"
+                placeholderTextColor="#6F9488"
+                keyboardType="number-pad"
+                maxLength={2}
+              />
+              <Text style={styles.intervalLabel}>days</Text>
+            </View>
+
             <View style={styles.switchRow}>
               <Text style={styles.label}>Mark Canceled</Text>
               <Switch value={isCanceled} onValueChange={setIsCanceled} />
@@ -817,7 +1077,7 @@ export function ItemDetailScreen({ route, navigation }: Props): React.JSX.Elemen
         <View style={styles.primaryActions}>
           <Pressable
             style={[styles.saveBtn, saving && styles.btnDisabled]}
-            onPress={() => void handleSave()}
+            onPress={handleSave}
             disabled={saving}
           >
             {saving ? (
@@ -869,6 +1129,22 @@ export function ItemDetailScreen({ route, navigation }: Props): React.JSX.Elemen
         source={proofSource}
         title={title || "Screenshot Proof"}
         onClose={() => setZoomVisible(false)}
+      />
+
+      <ConfirmModal
+        visible={dialog !== null}
+        title={dialog?.title ?? ""}
+        message={dialog?.message ?? ""}
+        tone={dialog?.tone ?? "primary"}
+        confirmLabel={dialog?.confirmLabel ?? "Confirm"}
+        cancelLabel={dialog ? dialog.cancelLabel : "Cancel"}
+        loading={saving}
+        onConfirm={() => dialog?.onConfirm()}
+        onCancel={() => {
+          if (!saving) {
+            setDialog(null);
+          }
+        }}
       />
     </SafeAreaView>
   );

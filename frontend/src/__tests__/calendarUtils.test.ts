@@ -27,6 +27,7 @@ const BASE_ITEM: ItemResponse = {
   notes: null,
   charge_date: null,
   cancel_url: null,
+  alert_lead_hours: 48,
   is_canceled: false,
   is_completed: false,
   linked_event_id: null,

@@ -2,7 +2,10 @@ import { Ionicons } from "@expo/vector-icons";
 import React from "react";
 import { Image, Pressable, StyleSheet, Switch, Text, View } from "react-native";
 
-import { computeKillSwitchSchedule } from "../services/notificationLogic";
+import {
+  computeKillSwitchSchedule,
+  formatLeadTimeLabel,
+} from "../services/notificationLogic";
 import { COLORS } from "../theme/colors";
 import type { ItemResponse } from "../types/api";
 import { formatRepeatLabel, isItemOverdue } from "../utils/calendarUtils";
@@ -14,7 +17,10 @@ interface ItemCardProps {
   showCategoryLabel?: boolean;
   compact?: boolean;
   noBottomMargin?: boolean;
+  selectionMode?: boolean;
+  selected?: boolean;
   onPressCard: () => void;
+  onLongPress?: () => void;
   onPressThumb: () => void;
   onExportIcs: () => void;
   onOpenCancelUrl: () => void;
@@ -65,7 +71,10 @@ function ItemCardComponent({
   showCategoryLabel = false,
   compact = false,
   noBottomMargin = false,
+  selectionMode = false,
+  selected = false,
   onPressCard,
+  onLongPress,
   onPressThumb,
   onExportIcs,
   onOpenCancelUrl,
@@ -112,12 +121,25 @@ function ItemCardComponent({
         styles.card,
         compact && styles.cardCompact,
         noBottomMargin && styles.noBottomMargin,
+        selectionMode && selected && styles.cardSelected,
       ]}
       onPress={onPressCard}
+      onLongPress={onLongPress}
+      delayLongPress={260}
     >
       <View style={styles.mainRow}>
+        {selectionMode ? (
+          <View style={styles.selectBoxWrap}>
+            <Ionicons
+              name={selected ? "checkbox" : "square-outline"}
+              size={22}
+              color={selected ? COLORS.accent : COLORS.textMuted}
+            />
+          </View>
+        ) : null}
+
         <Pressable
-          onPress={onPressThumb}
+          onPress={selectionMode ? onPressCard : onPressThumb}
           style={[styles.avatarWrap, compact && styles.avatarWrapCompact]}
         >
           {imageSource ? (
@@ -165,12 +187,16 @@ function ItemCardComponent({
             ) : null}
             {isKillSwitch && !item.is_canceled && schedule?.kind === "urgent" ? (
               <View style={styles.overdueChip}>
-                <Text style={styles.overdueChipText}>Urgent &lt;48h</Text>
+                <Text style={styles.overdueChipText}>
+                  Urgent &lt;{formatLeadTimeLabel(schedule.leadHours)}
+                </Text>
               </View>
             ) : null}
             {isKillSwitch && !item.is_canceled && schedule?.kind === "scheduled_48h" ? (
               <View style={styles.doneChip}>
-                <Text style={styles.doneChipText}>48h Alert</Text>
+                <Text style={styles.doneChipText}>
+                  {formatLeadTimeLabel(schedule.leadHours)} Alert
+                </Text>
               </View>
             ) : null}
           </View>
@@ -181,7 +207,7 @@ function ItemCardComponent({
         </View>
       </View>
 
-      {!compact ? (
+      {!compact && !selectionMode ? (
         <View style={styles.actionStrip}>
           {isEvent ? (
             <Pressable style={styles.icsBtn} onPress={onExportIcs}>
@@ -236,6 +262,13 @@ const styles = StyleSheet.create({
   },
   noBottomMargin: {
     marginBottom: 0,
+  },
+  cardSelected: {
+    borderColor: COLORS.accent,
+    backgroundColor: "#1F4B4B",
+  },
+  selectBoxWrap: {
+    paddingRight: 2,
   },
   mainRow: {
     flexDirection: "row",

@@ -2,6 +2,7 @@ import {
   dbCreateItem,
   dbCreateItemsBatch,
   dbDeleteItem,
+  dbDeleteItemsBulk,
   dbGetAnalytics,
   dbGetItem,
   dbListItems,
@@ -150,6 +151,12 @@ export async function updateItem(
 
 export async function deleteItem(itemId: string): Promise<void> {
   return dbDeleteItem(itemId);
+}
+
+export async function bulkDeleteItems(
+  itemIds: string[],
+): Promise<{ deleted_count: number }> {
+  return dbDeleteItemsBulk(itemIds);
 }
 
 export async function fetchItemIcs(

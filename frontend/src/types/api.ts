@@ -15,6 +15,7 @@ export interface ItemResponse {
   notes: string | null;
   charge_date: string | null;
   cancel_url: string | null;
+  alert_lead_hours: number;
   is_canceled: boolean;
   is_completed: boolean;
   linked_event_id: string | null;
@@ -41,6 +42,7 @@ export interface ItemCreateRequest {
   notes?: string | null;
   charge_date?: string | null;
   cancel_url?: string | null;
+  alert_lead_hours?: number;
   is_canceled?: boolean;
   is_completed?: boolean;
   linked_event_id?: string | null;
@@ -74,6 +76,14 @@ export interface ItemBatchCreateRequest {
   items: ItemCreateRequest[];
 }
 
+export interface ItemBulkDeleteRequest {
+  item_ids: string[];
+}
+
+export interface ItemBulkDeleteResponse {
+  deleted_count: number;
+}
+
 export interface ItemUpdateRequest {
   item_type?: ItemType;
   title?: string;
@@ -85,6 +95,7 @@ export interface ItemUpdateRequest {
   notes?: string | null;
   charge_date?: string | null;
   cancel_url?: string | null;
+  alert_lead_hours?: number;
   is_canceled?: boolean;
   is_completed?: boolean;
   linked_event_id?: string | null;

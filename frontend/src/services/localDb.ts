@@ -28,6 +28,7 @@ interface ItemRow {
   notes: string | null;
   charge_date: string | null;
   cancel_url: string | null;
+  alert_lead_hours?: number | null;
   is_canceled: number;
   is_completed: number;
   linked_event_id: string | null;
@@ -81,6 +82,7 @@ async function getDb(): Promise<SQLite.SQLiteDatabase> {
           notes TEXT,
           charge_date TEXT,
           cancel_url TEXT,
+          alert_lead_hours INTEGER NOT NULL DEFAULT 48,
           is_canceled INTEGER NOT NULL DEFAULT 0,
           is_completed INTEGER NOT NULL DEFAULT 0,
           linked_event_id TEXT,
@@ -102,6 +104,13 @@ async function getDb(): Promise<SQLite.SQLiteDatabase> {
         CREATE INDEX IF NOT EXISTS idx_items_created_at ON captured_items(created_at DESC);
         CREATE INDEX IF NOT EXISTS idx_items_type ON captured_items(item_type);
       `);
+      try {
+        await db.execAsync(
+          "ALTER TABLE captured_items ADD COLUMN alert_lead_hours INTEGER NOT NULL DEFAULT 48",
+        );
+      } catch {
+        // Column already exists on upgraded local databases.
+      }
       return db;
     })();
   }
@@ -122,6 +131,10 @@ function rowToItemResponse(row: ItemRow): ItemResponse {
     notes: row.notes,
     charge_date: row.charge_date,
     cancel_url: row.cancel_url,
+    alert_lead_hours:
+      typeof row.alert_lead_hours === "number" && row.alert_lead_hours >= 1
+        ? row.alert_lead_hours
+        : 48,
     is_canceled: row.is_canceled === 1,
     is_completed: row.is_completed === 1,
     linked_event_id: row.linked_event_id,
@@ -334,6 +347,7 @@ function buildNewRow(
     notes: payload.notes?.trim() ? payload.notes.trim() : null,
     charge_date: payload.charge_date ?? null,
     cancel_url: normalizeUrl(payload.cancel_url),
+    alert_lead_hours: Math.max(1, Math.min(2160, payload.alert_lead_hours ?? 48)),
     is_canceled: payload.is_canceled ?? false,
     is_completed: payload.is_completed ?? false,
     linked_event_id: payload.item_type === "task" ? payload.linked_event_id ?? null : null,
@@ -350,10 +364,10 @@ async function insertItemRow(db: SQLite.SQLiteDatabase, item: ItemResponse): Pro
     `INSERT INTO captured_items (
       id, item_type, title, timezone, provider_used, is_all_day,
       event_start, event_end, venue, notes, charge_date, cancel_url,
-      is_canceled, is_completed, linked_event_id,
+      alert_lead_hours, is_canceled, is_completed, linked_event_id,
       repeat_frequency, repeat_interval, repeat_until,
       created_at, updated_at
-    ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
+    ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
     item.id,
     item.item_type,
     item.title,
@@ -366,6 +380,7 @@ async function insertItemRow(db: SQLite.SQLiteDatabase, item: ItemResponse): Pro
     item.notes,
     item.charge_date,
     item.cancel_url,
+    item.alert_lead_hours,
     item.is_canceled ? 1 : 0,
     item.is_completed ? 1 : 0,
     item.linked_event_id,
@@ -478,6 +493,10 @@ export async function dbUpdateItem(
       payload.cancel_url !== undefined
         ? normalizeUrl(payload.cancel_url)
         : current.cancel_url,
+    alert_lead_hours:
+      payload.alert_lead_hours !== undefined
+        ? Math.max(1, Math.min(2160, payload.alert_lead_hours))
+        : current.alert_lead_hours,
     is_canceled: payload.is_canceled ?? current.is_canceled,
     is_completed: payload.is_completed ?? current.is_completed,
     linked_event_id:
@@ -496,7 +515,7 @@ export async function dbUpdateItem(
     `UPDATE captured_items SET
       item_type = ?, title = ?, timezone = ?, is_all_day = ?,
       event_start = ?, event_end = ?, venue = ?, notes = ?,
-      charge_date = ?, cancel_url = ?, is_canceled = ?, is_completed = ?,
+      charge_date = ?, cancel_url = ?, alert_lead_hours = ?, is_canceled = ?, is_completed = ?,
       linked_event_id = ?, repeat_frequency = ?, repeat_interval = ?,
       repeat_until = ?, updated_at = ?
     WHERE id = ?`,
@@ -510,6 +529,7 @@ export async function dbUpdateItem(
     updated.notes,
     updated.charge_date,
     updated.cancel_url,
+    updated.alert_lead_hours,
     updated.is_canceled ? 1 : 0,
     updated.is_completed ? 1 : 0,
     updated.linked_event_id,
@@ -552,6 +572,24 @@ export async function dbDeleteItem(itemId: string): Promise<void> {
     await db.runAsync("DELETE FROM task_completions WHERE item_id = ?", itemId);
     await db.runAsync("DELETE FROM captured_items WHERE id = ?", itemId);
   });
+}
+
+export async function dbDeleteItemsBulk(itemIds: string[]): Promise<{ deleted_count: number }> {
+  if (itemIds.length === 0) {
+    return { deleted_count: 0 };
+  }
+  const db = await getDb();
+  await db.withTransactionAsync(async () => {
+    for (const itemId of itemIds) {
+      await db.runAsync(
+        "UPDATE captured_items SET linked_event_id = NULL WHERE linked_event_id = ?",
+        itemId,
+      );
+      await db.runAsync("DELETE FROM task_completions WHERE item_id = ?", itemId);
+      await db.runAsync("DELETE FROM captured_items WHERE id = ?", itemId);
+    }
+  });
+  return { deleted_count: itemIds.length };
 }
 
 function heatLevel(count: number): number {

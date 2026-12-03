@@ -6,7 +6,6 @@ import * as Linking from "expo-linking";
 import React, { useCallback, useMemo, useRef, useState } from "react";
 import {
   ActivityIndicator,
-  Alert,
   FlatList,
   Modal,
   Pressable,
@@ -21,6 +20,7 @@ import { Calendar, type DateData } from "react-native-calendars";
 import { SafeAreaView } from "react-native-safe-area-context";
 
 import {
+  bulkDeleteItems,
   createItem,
   createItemsBatch,
   DropDateApiError,
@@ -33,10 +33,12 @@ import {
 import { AnalyticsView } from "../components/AnalyticsView";
 import { BatchReviewModal } from "../components/BatchReviewModal";
 import { type ActiveTab, BottomNavBar } from "../components/BottomNavBar";
+import { ConfirmModal, type ConfirmModalTone } from "../components/ConfirmModal";
 import { ExtractionErrorBanner } from "../components/ExtractionErrorBanner";
 import { ItemCard } from "../components/ItemCard";
 import { type ProofImageSource, ProofZoomModal } from "../components/ProofZoomModal";
 import { TaskTimelineView } from "../components/TaskTimelineView";
+import { ToastBanner, type ToastState } from "../components/ToastBanner";
 import {
   type SpotlightKey,
   type SpotlightRect,
@@ -44,8 +46,16 @@ import {
 } from "../components/TutorialOverlay";
 import type { RootStackParamList } from "../navigation/types";
 import { exportItemIcs } from "../services/icsExportService";
-import { getLocalProofUri, saveLocalProof } from "../services/localProofStorage";
-import { syncItemNotification } from "../services/notificationService";
+import {
+  deleteLocalProof,
+  getLocalProofUri,
+  saveLocalProof,
+} from "../services/localProofStorage";
+import {
+  cancelItemNotification,
+  syncDailyTasksReminder,
+  syncItemNotification,
+} from "../services/notificationService";
 import {
   getTutorialCompleted,
   hasAnyVisionKey,
@@ -86,6 +96,15 @@ interface PendingExtractionError {
   retryAt: string | null;
 }
 
+interface ActiveDialogState {
+  title: string;
+  message: string;
+  tone: ConfirmModalTone;
+  confirmLabel: string;
+  cancelLabel: string | null;
+  onConfirm: () => void;
+}
+
 const TAB_TITLES: Record<ActiveTab, string> = {
   analytics: "Progress",
   event: "Events",
@@ -119,6 +138,11 @@ export function HomeScreen({ navigation }: Props): React.JSX.Element {
     timezone: string;
   } | null>(null);
   const [savingBatch, setSavingBatch] = useState<boolean>(false);
+  const [selectionMode, setSelectionMode] = useState<boolean>(false);
+  const [selectedIds, setSelectedIds] = useState<Set<string>>(() => new Set());
+  const [bulkBusy, setBulkBusy] = useState<boolean>(false);
+  const [dialog, setDialog] = useState<ActiveDialogState | null>(null);
+  const [toast, setToast] = useState<ToastState | null>(null);
 
   const keyBtnRef = useRef<React.ComponentRef<typeof View> | null>(null);
   const searchBtnRef = useRef<React.ComponentRef<typeof View> | null>(null);
@@ -156,6 +180,7 @@ export function HomeScreen({ navigation }: Props): React.JSX.Element {
       ]);
       hasLoadedOnceRef.current = true;
       setItems(listResult.items);
+      void syncDailyTasksReminder(listResult.items);
       if (analyticsResult) {
         setAnalytics(analyticsResult);
       }
@@ -274,6 +299,10 @@ export function HomeScreen({ navigation }: Props): React.JSX.Element {
         }
         setBatchReview(null);
         await loadFeed(true);
+        setToast({
+          message: `Saved ${saved.items.length} ${saved.items.length === 1 ? "item" : "items"}`,
+          icon: "checkmark-circle",
+        });
         const firstType = saved.items[0]?.item_type;
         if (firstType === "task") {
           setActiveTab("task");
@@ -283,10 +312,14 @@ export function HomeScreen({ navigation }: Props): React.JSX.Element {
           setActiveTab("event");
         }
       } catch (err) {
-        Alert.alert(
-          "Save Failed",
-          err instanceof Error ? err.message : "Could not save extracted items.",
-        );
+        setDialog({
+          title: "Save Failed",
+          message: err instanceof Error ? err.message : "Could not save extracted items.",
+          tone: "warning",
+          confirmLabel: "OK",
+          cancelLabel: null,
+          onConfirm: () => setDialog(null),
+        });
       } finally {
         setSavingBatch(false);
       }
@@ -299,10 +332,15 @@ export function HomeScreen({ navigation }: Props): React.JSX.Element {
     setAddSheetOpen(false);
     const permission = await ImagePicker.requestCameraPermissionsAsync();
     if (!permission.granted) {
-      Alert.alert(
-        "Permission Required",
-        "Please grant camera access so Before48 can photograph schedules, flyers, or tasks.",
-      );
+      setDialog({
+        title: "Camera Permission Required",
+        message:
+          "Please grant camera access so Before48 can photograph schedules, flyers, or tasks.",
+        tone: "info",
+        confirmLabel: "OK",
+        cancelLabel: null,
+        onConfirm: () => setDialog(null),
+      });
       return;
     }
     const result = await ImagePicker.launchCameraAsync({
@@ -329,10 +367,14 @@ export function HomeScreen({ navigation }: Props): React.JSX.Element {
     setAddSheetOpen(false);
     const permission = await ImagePicker.requestMediaLibraryPermissionsAsync();
     if (!permission.granted) {
-      Alert.alert(
-        "Permission Required",
-        "Please grant photo library access so Before48 can read your screenshot.",
-      );
+      setDialog({
+        title: "Photos Permission Required",
+        message: "Please grant photo library access so Before48 can read your screenshot.",
+        tone: "info",
+        confirmLabel: "OK",
+        cancelLabel: null,
+        onConfirm: () => setDialog(null),
+      });
       return;
     }
     const result = await ImagePicker.launchImageLibraryAsync({
@@ -371,11 +413,16 @@ export function HomeScreen({ navigation }: Props): React.JSX.Element {
   const handleExportIcs = useCallback(async (item: ItemResponse) => {
     try {
       await exportItemIcs(item.id);
+      setToast({ message: `Exported "${item.title}" (.ics)`, icon: "share-outline" });
     } catch (err) {
-      Alert.alert(
-        "Calendar Export Failed",
-        err instanceof Error ? err.message : "Could not export .ics file.",
-      );
+      setDialog({
+        title: "Calendar Export Failed",
+        message: err instanceof Error ? err.message : "Could not export .ics file.",
+        tone: "warning",
+        confirmLabel: "OK",
+        cancelLabel: null,
+        onConfirm: () => setDialog(null),
+      });
     }
   }, []);
 
@@ -386,12 +433,18 @@ export function HomeScreen({ navigation }: Props): React.JSX.Element {
     try {
       await Linking.openURL(item.cancel_url);
     } catch {
-      Alert.alert("Could Not Open URL", `Unable to open ${item.cancel_url}`);
+      setDialog({
+        title: "Could Not Open URL",
+        message: `Unable to open ${item.cancel_url}`,
+        tone: "warning",
+        confirmLabel: "OK",
+        cancelLabel: null,
+        onConfirm: () => setDialog(null),
+      });
     }
   }, []);
 
   const handleToggleCanceled = useCallback(async (item: ItemResponse, nextCanceled: boolean) => {
-    // Optimistic update for instant UI responsiveness.
     setItems((prev) =>
       prev.map((entry) =>
         entry.id === item.id ? { ...entry, is_canceled: nextCanceled } : entry,
@@ -401,37 +454,58 @@ export function HomeScreen({ navigation }: Props): React.JSX.Element {
       const updated = await updateItem(item.id, { is_canceled: nextCanceled });
       await syncItemNotification(updated);
       setItems((prev) => prev.map((entry) => (entry.id === updated.id ? updated : entry)));
+      setToast({
+        message: nextCanceled ? `"${item.title}" marked canceled` : `"${item.title}" reactivated`,
+        icon: nextCanceled ? "checkmark-circle" : "flash",
+        actionLabel: "Undo",
+        onAction: () => void handleToggleCanceled(updated, !nextCanceled),
+      });
       void getAnalytics()
         .then((refreshed) => setAnalytics(refreshed))
         .catch(() => undefined);
     } catch (err) {
       setItems((prev) => prev.map((entry) => (entry.id === item.id ? item : entry)));
-      Alert.alert(
-        "Update Failed",
-        err instanceof Error ? err.message : "Could not update item status.",
-      );
+      setDialog({
+        title: "Update Failed",
+        message: err instanceof Error ? err.message : "Could not update item status.",
+        tone: "warning",
+        confirmLabel: "OK",
+        cancelLabel: null,
+        onConfirm: () => setDialog(null),
+      });
     }
   }, []);
 
   const handleToggleCompleted = useCallback(async (item: ItemResponse, nextCompleted: boolean) => {
-    // Optimistic update so swipe-to-complete feels instantaneous.
-    setItems((prev) =>
-      prev.map((entry) =>
+    setItems((prev) => {
+      const next = prev.map((entry) =>
         entry.id === item.id ? { ...entry, is_completed: nextCompleted } : entry,
-      ),
-    );
+      );
+      void syncDailyTasksReminder(next);
+      return next;
+    });
     try {
       const updated = await updateItem(item.id, { is_completed: nextCompleted });
       setItems((prev) => prev.map((entry) => (entry.id === updated.id ? updated : entry)));
+      setToast({
+        message: nextCompleted ? `Completed "${item.title}"` : `Moved "${item.title}" back to active`,
+        icon: nextCompleted ? "checkmark-circle" : "arrow-undo",
+        actionLabel: "Undo",
+        onAction: () => void handleToggleCompleted(updated, !nextCompleted),
+      });
       void getAnalytics()
         .then((refreshed) => setAnalytics(refreshed))
         .catch(() => undefined);
     } catch (err) {
       setItems((prev) => prev.map((entry) => (entry.id === item.id ? item : entry)));
-      Alert.alert(
-        "Update Failed",
-        err instanceof Error ? err.message : "Could not update task status.",
-      );
+      setDialog({
+        title: "Update Failed",
+        message: err instanceof Error ? err.message : "Could not update task status.",
+        tone: "warning",
+        confirmLabel: "OK",
+        cancelLabel: null,
+        onConfirm: () => setDialog(null),
+      });
     }
   }, []);
 
@@ -549,9 +623,159 @@ export function HomeScreen({ navigation }: Props): React.JSX.Element {
     setTimeout(measureTarget, 120);
   }, []);
 
+  const selectableItems = useMemo(() => {
+    if (activeTab === "event") {
+      return eventItems;
+    }
+    if (activeTab === "task") {
+      return taskItems;
+    }
+    if (activeTab === "kill_switch") {
+      return killSwitchItems;
+    }
+    return [];
+  }, [activeTab, eventItems, killSwitchItems, taskItems]);
+
+  const canSelectInCurrentTab =
+    !searchOpen &&
+    (activeTab === "event" || activeTab === "task" || activeTab === "kill_switch") &&
+    selectableItems.length > 0;
+
+  const exitSelectionMode = useCallback(() => {
+    setSelectionMode(false);
+    setSelectedIds(new Set());
+  }, []);
+
+  const toggleSelectItem = useCallback((itemId: string) => {
+    setSelectedIds((prev) => {
+      const next = new Set(prev);
+      if (next.has(itemId)) {
+        next.delete(itemId);
+      } else {
+        next.add(itemId);
+      }
+      return next;
+    });
+  }, []);
+
+  const enterSelectionWithItem = useCallback((item: ItemResponse) => {
+    setSelectionMode(true);
+    setSelectedIds(new Set([item.id]));
+  }, []);
+
+  const toggleSelectAll = useCallback(() => {
+    const allSelected =
+      selectableItems.length > 0 &&
+      selectableItems.every((item) => selectedIds.has(item.id));
+    if (allSelected) {
+      setSelectedIds(new Set());
+    } else {
+      setSelectedIds(new Set(selectableItems.map((item) => item.id)));
+    }
+  }, [selectableItems, selectedIds]);
+
+  const executeBulkDelete = useCallback(
+    async (idsToDelete: string[], label: string) => {
+      setBulkBusy(true);
+      try {
+        await bulkDeleteItems(idsToDelete);
+        for (const id of idsToDelete) {
+          deleteLocalProof(id);
+          await cancelItemNotification(id);
+        }
+        setDialog(null);
+        exitSelectionMode();
+        await loadFeed(true);
+        setToast({
+          message: `Deleted ${idsToDelete.length} ${label}`,
+          icon: "trash-outline",
+        });
+      } catch (err) {
+        setDialog({
+          title: "Delete Failed",
+          message: err instanceof Error ? err.message : "Could not delete selected items.",
+          tone: "warning",
+          confirmLabel: "OK",
+          cancelLabel: null,
+          onConfirm: () => setDialog(null),
+        });
+      } finally {
+        setBulkBusy(false);
+      }
+    },
+    [exitSelectionMode, loadFeed],
+  );
+
+  const confirmBulkDeleteSelected = useCallback(() => {
+    const ids = Array.from(selectedIds);
+    if (ids.length === 0) {
+      return;
+    }
+    const noun = ids.length === 1 ? "item" : "items";
+    setDialog({
+      title: `Delete ${ids.length} ${noun}?`,
+      message: "This permanently removes the selected items and their local screenshots.",
+      tone: "destructive",
+      confirmLabel: `Delete (${ids.length})`,
+      cancelLabel: "Cancel",
+      onConfirm: () => void executeBulkDelete(ids, noun),
+    });
+  }, [executeBulkDelete, selectedIds]);
+
+  const confirmClearDoneTasks = useCallback(
+    (doneItems: ItemResponse[]) => {
+      if (doneItems.length === 0) {
+        return;
+      }
+      const ids = doneItems.map((t) => t.id);
+      const noun = ids.length === 1 ? "completed task" : "completed tasks";
+      setDialog({
+        title: `Clear ${ids.length} ${noun}?`,
+        message: "Completed tasks in the Done section will be permanently deleted.",
+        tone: "destructive",
+        confirmLabel: "Clear Done",
+        cancelLabel: "Cancel",
+        onConfirm: () => void executeBulkDelete(ids, noun),
+      });
+    },
+    [executeBulkDelete],
+  );
+
+  const handleBulkMarkDone = useCallback(async () => {
+    const ids = Array.from(selectedIds);
+    if (ids.length === 0) {
+      return;
+    }
+    setBulkBusy(true);
+    try {
+      for (const id of ids) {
+        await updateItem(id, { is_completed: true });
+      }
+      exitSelectionMode();
+      await loadFeed(true);
+      setToast({
+        message: `Marked ${ids.length} ${ids.length === 1 ? "task" : "tasks"} Done`,
+        icon: "checkmark-circle",
+      });
+    } catch (err) {
+      setDialog({
+        title: "Update Failed",
+        message: err instanceof Error ? err.message : "Could not update selected tasks.",
+        tone: "warning",
+        confirmLabel: "OK",
+        cancelLabel: null,
+        onConfirm: () => setDialog(null),
+      });
+    } finally {
+      setBulkBusy(false);
+    }
+  }, [exitSelectionMode, loadFeed, selectedIds]);
+
   const handleSelectTab = useCallback((tab: ActiveTab) => {
     setSearchOpen(false);
     setSearchQuery("");
+    setSelectionMode(false);
+    setSelectedIds(new Set());
     setActiveTab(tab);
   }, []);
 
@@ -565,14 +789,26 @@ export function HomeScreen({ navigation }: Props): React.JSX.Element {
   const renderCard = useCallback(
     ({ item }: { item: ItemResponse }) => {
       const source = imageSources[item.id] ?? null;
+      const inSelection = selectionMode && !searchOpen && activeTab !== "calendar";
       return (
         <ItemCard
           item={item}
           imageSource={source}
           showCategoryLabel={searchOpen}
           compact={searchOpen}
-          onPressCard={() =>
-            navigation.navigate("ItemDetail", { itemId: item.id, initialItem: item })
+          selectionMode={inSelection}
+          selected={selectedIds.has(item.id)}
+          onPressCard={() => {
+            if (inSelection) {
+              toggleSelectItem(item.id);
+            } else {
+              navigation.navigate("ItemDetail", { itemId: item.id, initialItem: item });
+            }
+          }}
+          onLongPress={
+            !searchOpen && activeTab !== "calendar"
+              ? () => enterSelectionWithItem(item)
+              : undefined
           }
           onPressThumb={() => {
             if (source) {
@@ -587,6 +823,8 @@ export function HomeScreen({ navigation }: Props): React.JSX.Element {
       );
     },
     [
+      activeTab,
+      enterSelectionWithItem,
       handleExportIcs,
       handleOpenCancelUrl,
       handleToggleCanceled,
@@ -594,6 +832,9 @@ export function HomeScreen({ navigation }: Props): React.JSX.Element {
       imageSources,
       navigation,
       searchOpen,
+      selectedIds,
+      selectionMode,
+      toggleSelectItem,
     ],
   );
 
@@ -771,49 +1012,70 @@ export function HomeScreen({ navigation }: Props): React.JSX.Element {
     <SafeAreaView style={styles.safeArea} edges={["top", "bottom", "left", "right"]}>
       <View style={styles.header}>
         <Text style={styles.headerTitle}>
-          {searchOpen ? "Search" : TAB_TITLES[activeTab]}
+          {selectionMode
+            ? `${selectedIds.size} Selected`
+            : searchOpen
+              ? "Search"
+              : TAB_TITLES[activeTab]}
         </Text>
-        <View style={styles.headerIcons}>
-          <View ref={keyBtnRef} collapsable={false}>
-            <Pressable
-              style={styles.circleBtn}
-              onPress={() => navigation.navigate("Settings")}
-            >
-              <View style={styles.keyIconWrap}>
-                <Ionicons name="key-outline" size={19} color={COLORS.textPrimary} />
-                {!hasKeys ? <View style={styles.keyAlertDot} /> : null}
-              </View>
-            </Pressable>
+        {selectionMode ? (
+          <Pressable style={styles.doneSelectBtn} onPress={exitSelectionMode}>
+            <Text style={styles.doneSelectText}>Done</Text>
+          </Pressable>
+        ) : (
+          <View style={styles.headerIcons}>
+            {canSelectInCurrentTab ? (
+              <Pressable
+                style={styles.circleBtn}
+                onPress={() => {
+                  setSelectionMode(true);
+                  setSelectedIds(new Set());
+                }}
+              >
+                <Ionicons name="checkbox-outline" size={20} color={COLORS.textPrimary} />
+              </Pressable>
+            ) : null}
+            <View ref={keyBtnRef} collapsable={false}>
+              <Pressable
+                style={styles.circleBtn}
+                onPress={() => navigation.navigate("Settings")}
+              >
+                <View style={styles.keyIconWrap}>
+                  <Ionicons name="key-outline" size={19} color={COLORS.textPrimary} />
+                  {!hasKeys ? <View style={styles.keyAlertDot} /> : null}
+                </View>
+              </Pressable>
+            </View>
+            <View ref={searchBtnRef} collapsable={false}>
+              <Pressable
+                style={[styles.circleBtn, searchOpen && styles.circleBtnActive]}
+                onPress={() => {
+                  setSearchOpen((prev) => {
+                    if (prev) {
+                      setSearchQuery("");
+                    }
+                    return !prev;
+                  });
+                }}
+              >
+                <Ionicons
+                  name={searchOpen ? "close" : "search-outline"}
+                  size={20}
+                  color={searchOpen ? COLORS.white : COLORS.textPrimary}
+                />
+              </Pressable>
+            </View>
+            <View ref={addBtnRef} collapsable={false}>
+              <Pressable
+                style={styles.circleBtn}
+                onPress={openAddSheet}
+                disabled={extracting}
+              >
+                <Ionicons name="add" size={24} color={COLORS.textPrimary} />
+              </Pressable>
+            </View>
           </View>
-          <View ref={searchBtnRef} collapsable={false}>
-            <Pressable
-              style={[styles.circleBtn, searchOpen && styles.circleBtnActive]}
-              onPress={() => {
-                setSearchOpen((prev) => {
-                  if (prev) {
-                    setSearchQuery("");
-                  }
-                  return !prev;
-                });
-              }}
-            >
-              <Ionicons
-                name={searchOpen ? "close" : "search-outline"}
-                size={20}
-                color={searchOpen ? COLORS.white : COLORS.textPrimary}
-              />
-            </Pressable>
-          </View>
-          <View ref={addBtnRef} collapsable={false}>
-            <Pressable
-              style={styles.circleBtn}
-              onPress={openAddSheet}
-              disabled={extracting}
-            >
-              <Ionicons name="add" size={24} color={COLORS.textPrimary} />
-            </Pressable>
-          </View>
-        </View>
+        )}
       </View>
 
       {searchOpen ? (
@@ -905,13 +1167,21 @@ export function HomeScreen({ navigation }: Props): React.JSX.Element {
                 events={eventItems}
                 imageSources={imageSources}
                 missedTaskReasons={analytics?.missed_task_reasons}
-                onPressItem={(item) =>
-                  navigation.navigate("ItemDetail", { itemId: item.id, initialItem: item })
-                }
+                selectionMode={selectionMode}
+                selectedIds={selectedIds}
+                onPressItem={(item) => {
+                  if (selectionMode) {
+                    toggleSelectItem(item.id);
+                  } else {
+                    navigation.navigate("ItemDetail", { itemId: item.id, initialItem: item });
+                  }
+                }}
+                onLongPressItem={(item) => enterSelectionWithItem(item)}
                 onPressThumb={(item, source) =>
                   setZoomTarget({ title: item.title, source })
                 }
                 onToggleCompleted={(item, nextVal) => void handleToggleCompleted(item, nextVal)}
+                onClearDone={(doneItems) => confirmClearDoneTasks(doneItems)}
               />
             )}
           </ScrollView>
@@ -949,9 +1219,62 @@ export function HomeScreen({ navigation }: Props): React.JSX.Element {
         )}
       </View>
 
-      <View ref={dockRef} collapsable={false}>
-        <BottomNavBar activeTab={activeTab} onSelectTab={handleSelectTab} />
-      </View>
+      {selectionMode ? (
+        <View style={styles.selectionBar}>
+          <Pressable style={styles.selectionActionBtn} onPress={toggleSelectAll}>
+            <Ionicons
+              name={
+                selectableItems.length > 0 &&
+                selectableItems.every((it) => selectedIds.has(it.id))
+                  ? "checkbox"
+                  : "square-outline"
+              }
+              size={18}
+              color={COLORS.accent}
+            />
+            <Text style={styles.selectionActionText}>
+              {selectableItems.length > 0 &&
+              selectableItems.every((it) => selectedIds.has(it.id))
+                ? "Deselect All"
+                : "Select All"}
+            </Text>
+          </Pressable>
+
+          <View style={styles.selectionRightBtns}>
+            {activeTab === "task" ? (
+              <Pressable
+                style={[
+                  styles.selectionPrimaryBtn,
+                  (selectedIds.size === 0 || bulkBusy) && styles.selectionDisabled,
+                ]}
+                onPress={() => void handleBulkMarkDone()}
+                disabled={selectedIds.size === 0 || bulkBusy}
+              >
+                <Ionicons name="checkmark-done" size={16} color={COLORS.white} />
+                <Text style={styles.selectionPrimaryText}>Done</Text>
+              </Pressable>
+            ) : null}
+
+            <Pressable
+              style={[
+                styles.selectionDeleteBtn,
+                (selectedIds.size === 0 || bulkBusy) && styles.selectionDisabled,
+              ]}
+              onPress={confirmBulkDeleteSelected}
+              disabled={selectedIds.size === 0 || bulkBusy}
+            >
+              <Ionicons name="trash-outline" size={16} color={COLORS.white} />
+              <Text style={styles.selectionPrimaryText}>
+                Delete ({selectedIds.size})
+              </Text>
+            </Pressable>
+          </View>
+        </View>
+      ) : (
+        <View ref={dockRef} collapsable={false}>
+          <BottomNavBar activeTab={activeTab} onSelectTab={handleSelectTab} />
+        </View>
+      )}
 
       <Modal
         visible={addSheetOpen}
@@ -1056,6 +1379,24 @@ export function HomeScreen({ navigation }: Props): React.JSX.Element {
         onStepChange={handleTutorialStepChange}
         onComplete={handleCompleteTutorial}
       />
+
+      <ConfirmModal
+        visible={dialog !== null}
+        title={dialog?.title ?? ""}
+        message={dialog?.message ?? ""}
+        tone={dialog?.tone ?? "primary"}
+        confirmLabel={dialog?.confirmLabel ?? "Confirm"}
+        cancelLabel={dialog ? dialog.cancelLabel : "Cancel"}
+        loading={bulkBusy}
+        onConfirm={() => dialog?.onConfirm()}
+        onCancel={() => {
+          if (!bulkBusy) {
+            setDialog(null);
+          }
+        }}
+      />
+
+      <ToastBanner toast={toast} onDismiss={() => setToast(null)} />
 
       {extracting ? (
         <View style={styles.extractOverlay}>
@@ -1455,5 +1796,72 @@ const styles = StyleSheet.create({
     fontSize: 13,
     color: COLORS.accent,
     textAlign: "center",
+  },
+  doneSelectBtn: {
+    backgroundColor: COLORS.primary,
+    paddingHorizontal: 14,
+    paddingVertical: 8,
+    borderRadius: 14,
+  },
+  doneSelectText: {
+    color: COLORS.white,
+    fontSize: 13,
+    fontWeight: "800",
+  },
+  selectionBar: {
+    flexDirection: "row",
+    alignItems: "center",
+    justifyContent: "space-between",
+    marginHorizontal: 16,
+    marginBottom: 10,
+    backgroundColor: COLORS.surface,
+    borderWidth: 1,
+    borderColor: COLORS.primary,
+    borderRadius: 22,
+    paddingHorizontal: 14,
+    paddingVertical: 10,
+    gap: 8,
+  },
+  selectionActionBtn: {
+    flexDirection: "row",
+    alignItems: "center",
+    gap: 6,
+    paddingVertical: 6,
+  },
+  selectionActionText: {
+    color: COLORS.textPrimary,
+    fontSize: 13,
+    fontWeight: "700",
+  },
+  selectionRightBtns: {
+    flexDirection: "row",
+    alignItems: "center",
+    gap: 8,
+  },
+  selectionPrimaryBtn: {
+    flexDirection: "row",
+    alignItems: "center",
+    gap: 5,
+    backgroundColor: COLORS.primary,
+    paddingHorizontal: 12,
+    paddingVertical: 8,
+    borderRadius: 12,
+  },
+  selectionDeleteBtn: {
+    flexDirection: "row",
+    alignItems: "center",
+    gap: 5,
+    backgroundColor: "#E11D48",
+    paddingHorizontal: 12,
+    paddingVertical: 8,
+    borderRadius: 12,
+  },
+  selectionPrimaryText: {
+    color: COLORS.white,
+    fontSize: 12.5,
+    fontWeight: "800",
+  },
+  selectionDisabled: {
+    opacity: 0.45,
   },
 });

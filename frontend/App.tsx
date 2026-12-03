@@ -19,6 +19,7 @@ import { getOrCreateDeviceId } from "./src/services/secureStorage";
 import {
   checkForOtaUpdate,
   downloadAndApplyOtaUpdate,
+  type UpdateInfo,
 } from "./src/services/updateService";
 import { COLORS } from "./src/theme/colors";
 
@@ -29,6 +30,7 @@ const navigationRef = createNavigationContainerRef<RootStackParamList>();
 
 export default function App(): React.JSX.Element {
   const [updateModalOpen, setUpdateModalOpen] = useState<boolean>(false);
+  const [updateInfo, setUpdateInfo] = useState<UpdateInfo | null>(null);
   const [downloadingUpdate, setDownloadingUpdate] = useState<boolean>(false);
   const [updateError, setUpdateError] = useState<string | null>(null);
 
@@ -38,6 +40,7 @@ export default function App(): React.JSX.Element {
 
     void checkForOtaUpdate().then((res) => {
       if (res.isAvailable) {
+        setUpdateInfo(res.info ?? null);
         setUpdateModalOpen(true);
       }
     });
@@ -98,6 +101,7 @@ export default function App(): React.JSX.Element {
 
       <UpdatePromptModal
         visible={updateModalOpen}
+        info={updateInfo}
         downloading={downloadingUpdate}
         errorMessage={updateError}
         onDismiss={() => setUpdateModalOpen(false)}

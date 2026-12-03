@@ -2,7 +2,6 @@ import type { NativeStackScreenProps } from "@react-navigation/native-stack";
 import React, { useEffect, useState } from "react";
 import {
   ActivityIndicator,
-  Alert,
   Pressable,
   ScrollView,
   StyleSheet,
@@ -12,6 +11,8 @@ import {
 } from "react-native";
 import { SafeAreaView } from "react-native-safe-area-context";
 
+import { ConfirmModal, type ConfirmModalTone } from "../components/ConfirmModal";
+import { ToastBanner, type ToastState } from "../components/ToastBanner";
 import type { RootStackParamList } from "../navigation/types";
 import {
   getNotificationPermissionGranted,
@@ -42,6 +43,15 @@ export function SettingsScreen({ navigation }: Props): React.JSX.Element {
 
   const [deviceId, setDeviceId] = useState<string>("");
   const [notifGranted, setNotifGranted] = useState<boolean>(false);
+  const [dialog, setDialog] = useState<{
+    title: string;
+    message: string;
+    tone: ConfirmModalTone;
+    confirmLabel: string;
+    cancelLabel: string | null;
+    onConfirm: () => void;
+  } | null>(null);
+  const [toast, setToast] = useState<ToastState | null>(null);
 
   useEffect(() => {
     let active = true;
@@ -67,8 +77,9 @@ export function SettingsScreen({ navigation }: Props): React.JSX.Element {
     };
   }, []);
 
-  const handleSave = async () => {
+  const performSaveKeys = async () => {
     setSaving(true);
+    setDialog(null);
     try {
       await saveVisionKeys({
         geminiKey: geminiKey.trim() || null,
@@ -77,13 +88,28 @@ export function SettingsScreen({ navigation }: Props): React.JSX.Element {
       });
       navigation.goBack();
     } catch (err) {
-      Alert.alert(
-        "Save Failed",
-        err instanceof Error ? err.message : "Could not save settings.",
-      );
+      setDialog({
+        title: "Save Failed",
+        message: err instanceof Error ? err.message : "Could not save settings.",
+        tone: "warning",
+        confirmLabel: "OK",
+        cancelLabel: null,
+        onConfirm: () => setDialog(null),
+      });
     } finally {
       setSaving(false);
     }
+  };
+
+  const handleSave = () => {
+    setDialog({
+      title: "Save API Keys?",
+      message: "Store these keys securely in Android Keystore for on-device AI extraction?",
+      tone: "primary",
+      confirmLabel: "Save Keys",
+      cancelLabel: "Cancel",
+      onConfirm: () => void performSaveKeys(),
+    });
   };
 
   const handleCheckUpdate = async () => {
@@ -91,38 +117,60 @@ export function SettingsScreen({ navigation }: Props): React.JSX.Element {
     try {
       const result = await checkForOtaUpdate();
       if (!result.supported) {
-        Alert.alert(
-          "Updates Info",
-          "OTA updates are checked automatically in standalone .apk builds.",
-        );
+        setDialog({
+          title: "Updates Info",
+          message: "OTA updates are checked automatically in standalone .apk builds.",
+          tone: "info",
+          confirmLabel: "OK",
+          cancelLabel: null,
+          onConfirm: () => setDialog(null),
+        });
         return;
       }
       if (result.error) {
-        Alert.alert("Update Check Failed", result.error);
+        setDialog({
+          title: "Update Check Failed",
+          message: result.error,
+          tone: "warning",
+          confirmLabel: "OK",
+          cancelLabel: null,
+          onConfirm: () => setDialog(null),
+        });
         return;
       }
       if (!result.isAvailable) {
-        Alert.alert("Up to Date", "You are already running the latest version of Before48.");
+        setToast({
+          message: "You are already on the latest version of Before48.",
+          icon: "checkmark-circle",
+        });
         return;
       }
-      Alert.alert(
-        "Update Available",
-        "A newer version of Before48 is ready. Download and restart now?",
-        [
-          { text: "Later", style: "cancel" },
-          {
-            text: "Update Now",
-            onPress: () => {
-              void downloadAndApplyOtaUpdate().catch((err) => {
-                Alert.alert(
-                  "Update Failed",
-                  err instanceof Error ? err.message : "Could not download update.",
-                );
-              });
-            },
-          },
-        ],
-      );
+      const notesSummary =
+        result.info && result.info.releaseNotes.length > 0
+          ? `\n\nWhat's new${result.info.releaseLabel ? ` (${result.info.releaseLabel})` : ""}:\n• ${result.info.releaseNotes.join("\n• ")}`
+          : "";
+      setDialog({
+        title: result.info?.releaseLabel
+          ? `Update Available (${result.info.releaseLabel})`
+          : "Update Available",
+        message: `A newer version of Before48 is ready. Download and restart now?${notesSummary}`,
+        tone: "primary",
+        confirmLabel: "Update Now",
+        cancelLabel: "Later",
+        onConfirm: () => {
+          setDialog(null);
+          void downloadAndApplyOtaUpdate().catch((err) => {
+            setDialog({
+              title: "Update Failed",
+              message: err instanceof Error ? err.message : "Could not download update.",
+              tone: "warning",
+              confirmLabel: "OK",
+              cancelLabel: null,
+              onConfirm: () => setDialog(null),
+            });
+          });
+        },
+      });
     } finally {
       setCheckingUpdate(false);
     }
@@ -131,17 +179,36 @@ export function SettingsScreen({ navigation }: Props): React.JSX.Element {
   const handleEnableNotifications = async () => {
     const granted = await requestNotificationPermission();
     setNotifGranted(granted);
-    if (!granted) {
-      Alert.alert(
-        "Permission Denied",
-        "Enable notifications for Before48 in Android system settings to receive 48h Kill Switch alerts.",
-      );
+    if (granted) {
+      setToast({ message: "Notifications enabled!", icon: "notifications" });
+    } else {
+      setDialog({
+        title: "Permission Denied",
+        message:
+          "Enable notifications for Before48 in Android system settings to receive Kill Switch, Event, and Daily Task alerts.",
+        tone: "warning",
+        confirmLabel: "OK",
+        cancelLabel: null,
+        onConfirm: () => setDialog(null),
+      });
     }
   };
 
-  const handleReplayTutorial = async () => {
-    await setTutorialCompleted(false);
-    navigation.goBack();
+  const handleReplayTutorial = () => {
+    setDialog({
+      title: "Replay App Tutorial?",
+      message: "Return to the home screen and start the guided walkthrough from Step 1?",
+      tone: "info",
+      confirmLabel: "Start Tutorial",
+      cancelLabel: "Cancel",
+      onConfirm: () => {
+        setDialog(null);
+        void (async () => {
+          await setTutorialCompleted(false);
+          navigation.goBack();
+        })();
+      },
+    });
   };
 
   if (loading) {
@@ -207,7 +274,7 @@ export function SettingsScreen({ navigation }: Props): React.JSX.Element {
         <View style={styles.rowActions}>
           <Pressable
             style={[styles.primaryBtn, saving && styles.btnDisabled]}
-            onPress={() => void handleSave()}
+            onPress={handleSave}
             disabled={saving}
           >
             <Text style={styles.primaryBtnText}>{saving ? "Saving..." : "Save API Keys"}</Text>
@@ -230,10 +297,14 @@ export function SettingsScreen({ navigation }: Props): React.JSX.Element {
           </Pressable>
         </View>
 
-        <Text style={styles.sectionTitle}>48h Kill Switch Alerts</Text>
+        <Text style={styles.sectionTitle}>Alerts &amp; Reminders</Text>
         <View style={styles.infoBox}>
           <Text style={styles.infoText}>
             Notification Permission: {notifGranted ? "Granted" : "Not Granted"}
+          </Text>
+          <Text style={styles.helperText}>
+            Includes customizable Kill Switch alerts (48h default), 3-day Event reminders, and a
+            6:00 PM summary reminder (6h before midnight reset) for incomplete Daily Tasks.
           </Text>
           {!notifGranted ? (
             <Pressable style={styles.enableBtn} onPress={() => void handleEnableNotifications()}>
@@ -247,7 +318,7 @@ export function SettingsScreen({ navigation }: Props): React.JSX.Element {
           <Text style={styles.infoText}>
             Need a refresher on API keys, manual mode, swipe gestures, or alerts?
           </Text>
-          <Pressable style={styles.enableBtn} onPress={() => void handleReplayTutorial()}>
+          <Pressable style={styles.enableBtn} onPress={handleReplayTutorial}>
             <Text style={styles.enableBtnText}>Replay App Tutorial</Text>
           </Pressable>
         </View>
@@ -257,6 +328,24 @@ export function SettingsScreen({ navigation }: Props): React.JSX.Element {
           {deviceId}
         </Text>
       </ScrollView>
+
+      <ConfirmModal
+        visible={dialog !== null}
+        title={dialog?.title ?? ""}
+        message={dialog?.message ?? ""}
+        tone={dialog?.tone ?? "primary"}
+        confirmLabel={dialog?.confirmLabel ?? "Confirm"}
+        cancelLabel={dialog ? dialog.cancelLabel : "Cancel"}
+        loading={saving}
+        onConfirm={() => dialog?.onConfirm()}
+        onCancel={() => {
+          if (!saving) {
+            setDialog(null);
+          }
+        }}
+      />
+
+      <ToastBanner toast={toast} onDismiss={() => setToast(null)} bottomOffset={24} />
     </SafeAreaView>
   );
 }

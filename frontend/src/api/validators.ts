@@ -99,6 +99,7 @@ export function parseItemResponse(raw: unknown): ItemResponse {
     notes: expectNullableString(raw, "notes"),
     charge_date: expectNullableString(raw, "charge_date"),
     cancel_url: expectNullableString(raw, "cancel_url"),
+    alert_lead_hours: typeof raw.alert_lead_hours === "number" ? raw.alert_lead_hours : 48,
     is_canceled: expectBoolean(raw, "is_canceled"),
     is_completed: expectBoolean(raw, "is_completed"),
     linked_event_id: expectNullableString(raw, "linked_event_id"),

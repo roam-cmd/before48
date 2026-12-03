@@ -10,7 +10,10 @@ import type { ProofImageSource } from "./ProofZoomModal";
 interface SwipeableTaskCardProps {
   item: ItemResponse;
   imageSource: ProofImageSource | null;
+  selectionMode?: boolean;
+  selected?: boolean;
   onPressCard: () => void;
+  onLongPress?: () => void;
   onPressThumb: () => void;
   onToggleCompleted: (nextVal: boolean) => void;
 }
@@ -21,13 +24,18 @@ const SWIPE_MAX_PX = 108;
 export function SwipeableTaskCard({
   item,
   imageSource,
+  selectionMode = false,
+  selected = false,
   onPressCard,
+  onLongPress,
   onPressThumb,
   onToggleCompleted,
 }: SwipeableTaskCardProps): React.JSX.Element {
   const translateX = useRef(new Animated.Value(0)).current;
   const isCompletedRef = useRef(item.is_completed);
   isCompletedRef.current = item.is_completed;
+  const selectionModeRef = useRef(selectionMode);
+  selectionModeRef.current = selectionMode;
   const onToggleRef = useRef(onToggleCompleted);
   onToggleRef.current = onToggleCompleted;
 
@@ -44,6 +52,9 @@ export function SwipeableTaskCard({
     () =>
       PanResponder.create({
         onMoveShouldSetPanResponder: (_, gesture) => {
+          if (selectionModeRef.current) {
+            return false;
+          }
           const isHorizontal =
             Math.abs(gesture.dx) > 10 && Math.abs(gesture.dx) > Math.abs(gesture.dy) * 1.4;
           if (!isHorizontal) {
@@ -108,7 +119,10 @@ export function SwipeableTaskCard({
           imageSource={imageSource}
           compact
           noBottomMargin
+          selectionMode={selectionMode}
+          selected={selected}
           onPressCard={onPressCard}
+          onLongPress={onLongPress}
           onPressThumb={onPressThumb}
           onExportIcs={() => undefined}
           onOpenCancelUrl={() => undefined}

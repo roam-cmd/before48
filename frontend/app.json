@@ -63,6 +63,14 @@
       "expo-sqlite"
     ],
     "extra": {
+      "releaseLabel": "v1.0.1",
+      "releaseNotes": [
+        "Dark-teal themed confirmation modals & undo toasts",
+        "Multi-select mode (Select All, Mark Done, Bulk Delete) & Clear Done",
+        "Custom Kill Switch alert timing (24h to 1 Month)",
+        "6h-before-reset Daily Task summary & 3-day Event reminders",
+        "In-app update popup now displays What's New release notes"
+      ],
       "eas": {
         "projectId": "2b829575-2035-4233-b850-f51f75e23784"
       }

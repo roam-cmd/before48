@@ -14,9 +14,13 @@ interface TaskTimelineViewProps {
   events: ItemResponse[];
   imageSources: Record<string, ProofImageSource>;
   missedTaskReasons?: Record<string, string>;
+  selectionMode?: boolean;
+  selectedIds?: Set<string>;
   onPressItem: (item: ItemResponse) => void;
+  onLongPressItem?: (item: ItemResponse) => void;
   onPressThumb: (item: ItemResponse, source: ProofImageSource) => void;
   onToggleCompleted: (item: ItemResponse, nextVal: boolean) => void;
+  onClearDone?: (doneItems: ItemResponse[]) => void;
 }
 
 interface TaskSection {
@@ -43,9 +47,13 @@ function TaskTimelineViewComponent({
   events,
   imageSources,
   missedTaskReasons,
+  selectionMode = false,
+  selectedIds,
   onPressItem,
+  onLongPressItem,
   onPressThumb,
   onToggleCompleted,
+  onClearDone,
 }: TaskTimelineViewProps): React.JSX.Element {
   const { missedTasks, linkedGroups, activeSections, doneTasks } = useMemo(() => {
     const reasons = missedTaskReasons ?? {};
@@ -201,7 +209,10 @@ function TaskTimelineViewComponent({
           <SwipeableTaskCard
             item={task}
             imageSource={source}
+            selectionMode={selectionMode}
+            selected={selectedIds?.has(task.id) ?? false}
             onPressCard={() => onPressItem(task)}
+            onLongPress={onLongPressItem ? () => onLongPressItem(task) : undefined}
             onPressThumb={() => {
               if (source) {
                 onPressThumb(task, source);
@@ -292,7 +303,17 @@ function TaskTimelineViewComponent({
                 Done ({doneTasks.length})
               </Text>
             </View>
-            <Text style={styles.doneHintText}>Swipe right to undo →</Text>
+            {!selectionMode && onClearDone ? (
+              <Pressable
+                style={styles.clearDoneBtn}
+                onPress={() => onClearDone(doneTasks)}
+              >
+                <Ionicons name="trash-outline" size={12} color="#FDA4AF" />
+                <Text style={styles.clearDoneText}>Clear Done</Text>
+              </Pressable>
+            ) : (
+              <Text style={styles.doneHintText}>Swipe right to undo →</Text>
+            )}
           </View>
           {doneTasks.map((task, idx) =>
             renderNodeRow(task, idx === 0, idx === doneTasks.length - 1, false),
@@ -392,6 +413,22 @@ const styles = StyleSheet.create({
     color: COLORS.textMuted,
     fontSize: 11,
     fontWeight: "600",
+  },
+  clearDoneBtn: {
+    flexDirection: "row",
+    alignItems: "center",
+    gap: 4,
+    backgroundColor: "#3D1520",
+    borderWidth: 1,
+    borderColor: "#7F1D1D",
+    paddingHorizontal: 9,
+    paddingVertical: 4,
+    borderRadius: 10,
+  },
+  clearDoneText: {
+    color: "#FDA4AF",
+    fontSize: 11,
+    fontWeight: "700",
   },
   groupBlock: {
     marginBottom: 10,
