@@ -1,42 +1,52 @@
 import {
-  getApiBaseUrl,
-  getOrCreateDeviceId,
-  getVisionKeys,
-} from "../services/secureStorage";
+  dbCreateItem,
+  dbCreateItemsBatch,
+  dbDeleteItem,
+  dbGetAnalytics,
+  dbGetItem,
+  dbListItems,
+  dbUpdateItem,
+} from "../services/localDb";
+import { generateLocalIcs } from "../services/localIcsService";
+import {
+  extractScreenshotOnDevice,
+  LocalVisionError,
+} from "../services/localVisionService";
 import type {
+  AnalyticsResponse,
+  CaptureMode,
+  ExtractPreviewResponse,
   HealthResponse,
+  ItemBatchCreateRequest,
+  ItemCreateRequest,
   ItemListResponse,
   ItemResponse,
   ItemType,
   ItemUpdateRequest,
   ProviderFailureDetail,
 } from "../types/api";
-import { formatLocalIsoWithOffset, getDeviceTimezone } from "../utils/dateUtils";
-import {
-  parseApiErrorResponse,
-  parseHealthResponse,
-  parseItemListResponse,
-  parseItemResponse,
-} from "./validators";
 
 export class DropDateApiError extends Error {
-  readonly status: number;
+  readonly statusCode: number;
   readonly code: string;
   readonly detail: string;
   readonly providerErrors: ProviderFailureDetail[];
+  readonly retryAt: string | null;
 
   constructor(
-    status: number,
+    statusCode: number,
     code: string,
     detail: string,
     providerErrors: ProviderFailureDetail[] = [],
+    retryAt: string | null = null,
   ) {
     super(detail);
     this.name = "DropDateApiError";
-    this.status = status;
+    this.statusCode = statusCode;
     this.code = code;
     this.detail = detail;
     this.providerErrors = providerErrors;
+    this.retryAt = retryAt;
   }
 }
 
@@ -46,206 +56,105 @@ export interface ScreenshotAssetInput {
   mimeType?: string | null;
 }
 
-async function parseErrorAndThrow(response: Response): Promise<never> {
-  let rawBody: unknown;
-  try {
-    rawBody = await response.json();
-  } catch {
-    rawBody = null;
-  }
+export async function checkHealth(): Promise<HealthResponse> {
+  return { status: "ok", service: "dropdate-standalone-sqlite" };
+}
 
-  const parsed = parseApiErrorResponse(rawBody);
-  if (parsed) {
+export async function extractScreenshotPreview(
+  asset: ScreenshotAssetInput,
+  captureMode: CaptureMode = "event_or_kill_switch",
+): Promise<ExtractPreviewResponse> {
+  const mimeType = asset.mimeType && asset.mimeType.trim() ? asset.mimeType : "image/jpeg";
+  try {
+    return await extractScreenshotOnDevice(asset.uri, mimeType, captureMode);
+  } catch (err) {
+    if (err instanceof LocalVisionError) {
+      throw new DropDateApiError(
+        err.statusCode,
+        err.code,
+        err.message,
+        err.providerErrors,
+        err.retryAt,
+      );
+    }
     throw new DropDateApiError(
-      response.status,
-      parsed.code,
-      parsed.detail,
-      parsed.provider_errors ?? [],
+      500,
+      "EXTRACTION_FAILED",
+      err instanceof Error ? err.message : "Could not extract items from screenshot.",
     );
   }
-
-  const fallbackDetail =
-    typeof rawBody === "object" &&
-    rawBody !== null &&
-    "detail" in rawBody &&
-    typeof (rawBody as { detail: unknown }).detail === "string"
-      ? (rawBody as { detail: string }).detail
-      : `Request failed with HTTP ${response.status}.`;
-
-  throw new DropDateApiError(response.status, "HTTP_ERROR", fallbackDetail);
 }
 
-async function requestJson(
-  path: string,
-  init: RequestInit = {},
-  baseUrlOverride?: string,
-): Promise<unknown> {
-  const [baseUrl, deviceId] = await Promise.all([
-    baseUrlOverride ? Promise.resolve(baseUrlOverride) : getApiBaseUrl(),
-    getOrCreateDeviceId(),
-  ]);
-
-  const headers = new Headers(init.headers);
-  headers.set("X-Device-Id", deviceId);
-
-  let response: Response;
-  try {
-    response = await fetch(`${baseUrl}${path}`, {
-      ...init,
-      headers,
-    });
-  } catch (err) {
-    const reason = err instanceof Error ? err.message : "Network request failed.";
-    throw new DropDateApiError(0, "NETWORK_ERROR", `Could not reach server (${baseUrl}): ${reason}`);
-  }
-
-  if (!response.ok) {
-    await parseErrorAndThrow(response);
-  }
-
-  if (response.status === 204) {
-    return null;
-  }
-  return response.json();
+export async function extractScreenshot(
+  asset: ScreenshotAssetInput,
+  captureMode: CaptureMode = "event_or_kill_switch",
+): Promise<ItemResponse> {
+  const preview = await extractScreenshotPreview(asset, captureMode);
+  const first = preview.items[0];
+  const isKill = first.item_type === "kill_switch";
+  return dbCreateItem(
+    {
+      item_type: first.item_type,
+      title: first.title,
+      timezone: preview.timezone,
+      is_all_day: first.is_all_day,
+      event_start: isKill ? null : first.event_start,
+      event_end: isKill ? null : first.event_end,
+      venue: first.item_type === "event" ? first.venue : null,
+      notes: first.notes,
+      charge_date: isKill ? first.charge_date : null,
+      cancel_url: isKill ? first.cancel_url : null,
+      repeat_frequency: first.repeat_frequency,
+      repeat_interval: first.repeat_interval,
+      repeat_until: first.repeat_until,
+    },
+    preview.provider_used,
+  );
 }
 
-export async function checkHealth(baseUrlOverride?: string): Promise<HealthResponse> {
-  const baseUrl = baseUrlOverride ?? (await getApiBaseUrl());
-  let response: Response;
-  try {
-    response = await fetch(`${baseUrl}/api/v1/health`);
-  } catch (err) {
-    const reason = err instanceof Error ? err.message : "Network request failed.";
-    throw new DropDateApiError(0, "NETWORK_ERROR", `Could not reach ${baseUrl}: ${reason}`);
-  }
-  if (!response.ok) {
-    await parseErrorAndThrow(response);
-  }
-  return parseHealthResponse(await response.json());
+export async function createItemsBatch(
+  payload: ItemBatchCreateRequest,
+  providerUsed: string | null = null,
+): Promise<ItemListResponse> {
+  return dbCreateItemsBatch(payload.items, providerUsed);
 }
 
-export async function extractScreenshot(asset: ScreenshotAssetInput): Promise<ItemResponse> {
-  const [baseUrl, deviceId, visionKeys] = await Promise.all([
-    getApiBaseUrl(),
-    getOrCreateDeviceId(),
-    getVisionKeys(),
-  ]);
-
-  const formData = new FormData();
-  const fileName = asset.fileName && asset.fileName.trim() ? asset.fileName : "screenshot.jpg";
-  const mimeType = asset.mimeType && asset.mimeType.trim() ? asset.mimeType : "image/jpeg";
-
-  // React Native FormData expects a { uri, name, type } file descriptor.
-  const filePart = {
-    uri: asset.uri,
-    name: fileName,
-    type: mimeType,
-  } as unknown as Blob;
-
-  formData.append("file", filePart);
-  formData.append("timezone", getDeviceTimezone());
-  formData.append("local_datetime", formatLocalIsoWithOffset(new Date()));
-
-  const headers = new Headers();
-  headers.set("X-Device-Id", deviceId);
-  if (visionKeys.geminiKey) {
-    headers.set("X-Gemini-Key", visionKeys.geminiKey);
-  }
-  if (visionKeys.openaiKey) {
-    headers.set("X-OpenAI-Key", visionKeys.openaiKey);
-  }
-  if (visionKeys.openrouterKey) {
-    headers.set("X-OpenRouter-Key", visionKeys.openrouterKey);
-  }
-
-  let response: Response;
-  try {
-    response = await fetch(`${baseUrl}/api/v1/items/extract`, {
-      method: "POST",
-      headers,
-      body: formData,
-    });
-  } catch (err) {
-    const reason = err instanceof Error ? err.message : "Network request failed.";
-    throw new DropDateApiError(0, "NETWORK_ERROR", `Could not reach server (${baseUrl}): ${reason}`);
-  }
-
-  if (!response.ok) {
-    await parseErrorAndThrow(response);
-  }
-
-  return parseItemResponse(await response.json());
+export async function getAnalytics(): Promise<AnalyticsResponse> {
+  return dbGetAnalytics();
 }
 
 export async function listItems(params?: {
   itemType?: ItemType;
   includeCanceled?: boolean;
 }): Promise<ItemListResponse> {
-  const query = new URLSearchParams();
-  if (params?.itemType) {
-    query.set("item_type", params.itemType);
-  }
-  if (params?.includeCanceled !== undefined) {
-    query.set("include_canceled", String(params.includeCanceled));
-  }
-  const qs = query.toString();
-  const raw = await requestJson(`/api/v1/items${qs ? `?${qs}` : ""}`);
-  return parseItemListResponse(raw);
+  return dbListItems(params);
 }
 
 export async function getItem(itemId: string): Promise<ItemResponse> {
-  const raw = await requestJson(`/api/v1/items/${itemId}`);
-  return parseItemResponse(raw);
+  return dbGetItem(itemId);
+}
+
+export async function createItem(
+  payload: ItemCreateRequest,
+  providerUsed: string | null = null,
+): Promise<ItemResponse> {
+  return dbCreateItem(payload, providerUsed);
 }
 
 export async function updateItem(
   itemId: string,
   payload: ItemUpdateRequest,
 ): Promise<ItemResponse> {
-  const raw = await requestJson(`/api/v1/items/${itemId}`, {
-    method: "PATCH",
-    headers: { "Content-Type": "application/json" },
-    body: JSON.stringify(payload),
-  });
-  return parseItemResponse(raw);
+  return dbUpdateItem(itemId, payload);
 }
 
 export async function deleteItem(itemId: string): Promise<void> {
-  await requestJson(`/api/v1/items/${itemId}`, { method: "DELETE" });
+  return dbDeleteItem(itemId);
 }
 
 export async function fetchItemIcs(
   itemId: string,
 ): Promise<{ content: string; filename: string }> {
-  const [baseUrl, deviceId] = await Promise.all([getApiBaseUrl(), getOrCreateDeviceId()]);
-  let response: Response;
-  try {
-    response = await fetch(`${baseUrl}/api/v1/items/${itemId}/ics`, {
-      headers: { "X-Device-Id": deviceId },
-    });
-  } catch (err) {
-    const reason = err instanceof Error ? err.message : "Network request failed.";
-    throw new DropDateApiError(0, "NETWORK_ERROR", `Could not reach server (${baseUrl}): ${reason}`);
-  }
-
-  if (!response.ok) {
-    await parseErrorAndThrow(response);
-  }
-
-  const disposition = response.headers.get("content-disposition") ?? "";
-  const match = /filename="?([^"]+)"?/i.exec(disposition);
-  const filename = match && match[1] ? match[1] : `event-${itemId.slice(0, 8)}.ics`;
-  const content = await response.text();
-  return { content, filename };
-}
-
-export async function buildProofImageSource(
-  imageUrl: string,
-): Promise<{ uri: string; headers: Record<string, string> }> {
-  const [baseUrl, deviceId] = await Promise.all([getApiBaseUrl(), getOrCreateDeviceId()]);
-  const fullUrl = imageUrl.startsWith("http") ? imageUrl : `${baseUrl}${imageUrl}`;
-  return {
-    uri: fullUrl,
-    headers: { "X-Device-Id": deviceId },
-  };
+  const item = await dbGetItem(itemId);
+  return generateLocalIcs(item);
 }

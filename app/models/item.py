@@ -2,7 +2,7 @@ import uuid
 from datetime import UTC, datetime
 from enum import StrEnum
 
-from sqlalchemy import Column, DateTime, String
+from sqlalchemy import Column, DateTime, Integer, String
 from sqlmodel import Field, SQLModel
 
 
@@ -11,6 +11,17 @@ class ItemType(StrEnum):
 
     EVENT = "event"
     KILL_SWITCH = "kill_switch"
+    TASK = "task"
+
+
+class RepeatFrequency(StrEnum):
+    """Supported recurrence frequencies for events and subscriptions."""
+
+    NONE = "none"
+    DAILY = "daily"
+    WEEKLY = "weekly"
+    MONTHLY = "monthly"
+    YEARLY = "yearly"
 
 
 class CapturedItem(SQLModel, table=True):
@@ -22,8 +33,6 @@ class CapturedItem(SQLModel, table=True):
     device_id: str = Field(index=True, max_length=128)
     item_type: ItemType = Field(sa_column=Column(String(32), nullable=False, index=True))
     title: str = Field(max_length=255)
-    image_path: str = Field(max_length=512)
-    image_mime_type: str = Field(max_length=64)
     timezone: str = Field(default="UTC", max_length=64)
     provider_used: str | None = Field(default=None, max_length=32)
 
@@ -42,6 +51,20 @@ class CapturedItem(SQLModel, table=True):
     )
     cancel_url: str | None = Field(default=None, max_length=1000)
     is_canceled: bool = Field(default=False)
+    is_completed: bool = Field(default=False)
+    linked_event_id: uuid.UUID | None = Field(default=None, index=True)
+
+    repeat_frequency: RepeatFrequency = Field(
+        default=RepeatFrequency.NONE,
+        sa_column=Column(String(16), nullable=False, server_default="none"),
+    )
+    repeat_interval: int = Field(
+        default=1,
+        sa_column=Column(Integer, nullable=False, server_default="1"),
+    )
+    repeat_until: datetime | None = Field(
+        default=None, sa_column=Column(DateTime(timezone=True), nullable=True)
+    )
 
     created_at: datetime = Field(
         default_factory=lambda: datetime.now(UTC),

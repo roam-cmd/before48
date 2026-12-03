@@ -60,3 +60,222 @@
 
 ### Next Steps
 - Start backend (`docker compose up -d` or `uv run uvicorn app.main:app --host 0.0.0.0 --port 8000`) and run `cd frontend && npx expo start --android` for emulator/device testing, or `eas build -p android --profile preview` to produce a sideloadable `.apk`.
+
+## 2026-12-03 — Device-Only Proof Storage, Quota Reset Countdown & In-App Calendar
+
+### What Changed
+- **Device-Only Proof Storage:**
+  - Backend: Added Alembic migration `0002_drop_server_image_columns.py` dropping `image_path` and `image_mime_type` from `items`, replaced `LocalImageStorageService` with in-memory `ImageValidationService`, removed `GET /api/v1/items/{id}/image` and `image_url` from `ItemResponse`.
+  - Frontend: Added `src/services/localProofStorage.ts` (`saveLocalProof`, `getLocalProofUri`, `deleteLocalProof` under `Paths.document/proofs`), wired `HomeScreen` and `ItemDetailScreen` to save/read/delete screenshots locally so thumbnails and tap-to-zoom never go blank.
+- **Quota Reset Time & Live Countdown:**
+  - Backend: Added `extract_retry_at` in `app/services/vision/_http.py` parsing `Retry-After`, OpenAI/OpenRouter rate-limit headers, Gemini `error.details[].retryDelay`, and falling back to next midnight Pacific (`America/Los_Angeles`) on Gemini `429`. Surfaced soonest `retry_at` on `AllVisionProvidersFailedError` and `ApiErrorResponse`.
+  - Frontend: Updated `types/api.ts`, `api/validators.ts`, `api/client.ts`, and `ExtractionErrorBanner.tsx` to display a live 1-second countdown (`Quota resets in ~Xh Ym (at HH:MM)`) and lock **Retry** until the reset window passes.
+- **In-App Month Calendar (`react-native-calendars`):**
+  - Added `src/utils/calendarUtils.ts` and a `List | Calendar` toggle in `HomeScreen` rendering a month grid with multi-dot markers (blue = Event, red = active Kill Switch, grey = canceled Kill Switch) and the selected day's items underneath.
+
+### Verification Results
+- `uv run ruff check .` & `uv run pytest -v`: 20/20 passed (including `0002` Alembic upgrade/downgrade and quota reset parsers).
+- `cd frontend && npm run typecheck && npm run lint && npm test`: Passed (0 errors, 12/12 Vitest tests passed).
+- `cd frontend && npx expo export --platform android`: Bundled 1,295 modules cleanly (`2.9MB` `.hbc`).
+
+### Next Steps
+- Run `uv run alembic upgrade head` against your local Postgres container, restart `uvicorn`, and reload Expo Go (`r`) to use the new Calendar view, local screenshot proofs, and quota reset countdown.
+
+## 2026-12-03 — Overdue Labels, Custom Recurrence, Manual Entry, Multi-Dot Calendar & Save Navigation
+
+### What Changed
+- **Backend (`app/models/`, `alembic/`, `app/schemas/`, `app/services/`, `app/routers/`):**
+  - Added `RepeatFrequency` (`none | daily | weekly | monthly | yearly`), `repeat_interval`, and `repeat_until` to `CapturedItem` with Alembic migration `0003_add_recurrence_fields.py` (applied to Postgres).
+  - Updated Vision extraction schemas/prompt (`prompts.py`, `schemas/vision.py`) so AI extracts billing/event recurrence from screenshots automatically.
+  - Added `POST /api/v1/items` (`create_item_manual`) for creating Events and Kill Switches manually without a screenshot.
+  - Added RFC 5545 `RRULE` output (`FREQ=...;INTERVAL=...;UNTIL=...`) in `ics_service.py`.
+- **Frontend (`frontend/src/`):**
+  - Added **Overdue** amber badge (`ItemCard.tsx`) and amber dot (`#D97706`) to the Calendar legend (`Event`, `Kill Switch`, `Overdue`, `Canceled`).
+  - Updated `calendarUtils.ts` to emit **multiple dots per day** when items overlap (up to 5 per day) and project recurring occurrences across any visible month (`onMonthChange`).
+  - Hid `All | Events | Kill Switches` filter pills while in Calendar view.
+  - Updated `notificationLogic.ts` so recurring Kill Switches schedule 48h alerts for the next upcoming renewal.
+  - Added side-by-side **`+ Upload Screenshot`** and **`+ Manual`** bottom buttons (`HomeScreen.tsx`), pre-filling the selected date from Calendar view, plus full Create mode and custom Repeat UI (`None | Daily | Weekly | Monthly | Yearly`, interval, optional end date) in `ItemDetailScreen.tsx`.
+  - Auto-navigated back to `Home` immediately after `Save Changes`, `Create Item`, or `Save Settings` (`ItemDetailScreen.tsx`, `SettingsScreen.tsx`).
+
+### Verification Results
+- `uv run ruff check .` & `uv run pytest -v`: 22/22 passed.
+- `uv run alembic upgrade head`: Postgres migrated to `0003_add_recurrence_fields`.
+- `cd frontend && npm run typecheck && npm run lint && npm test`: 0 errors, 13/13 Vitest tests passed.
+- `cd frontend && npx expo export --platform android`: Bundled 1,295 modules cleanly (`2.9MB` `.hbc`).
+
+## 2026-12-03 — Camera Capture Option
+
+### What Changed
+- Added `CAMERA` Android permission and `cameraPermission` plugin copy in `frontend/app.json`.
+- Added `handleTakePhoto` (`ImagePicker.requestCameraPermissionsAsync` + `ImagePicker.launchCameraAsync`) and a **Camera** button in `frontend/src/screens/HomeScreen.tsx` alongside **Upload** and **`+`**; captured photos run through the same extraction pipeline and save locally to `Paths.document/proofs/<itemId>.<ext>` via `saveLocalProof`.
+
+### Verification Results
+- `cd frontend && npm run typecheck && npm run lint && npm test && npx expo config --type public`: Passed (0 errors, 13/13 Vitest tests passed).
+
+## 2026-12-03 — Tasks Flow, Capture Chooser & Dual-Tab Calendar
+
+### What Changed
+- **Backend (`app/models/`, `alembic/`, `app/schemas/`, `app/services/vision/`, `app/routers/`):**
+  - Added `ItemType.TASK` (`"task"`) and `is_completed: bool` on `CapturedItem` with migration `0004_add_task_completed.py` (applied to Postgres).
+  - Added `capture_mode` (`"event_or_kill_switch" | "task"`) to `POST /api/v1/items/extract` and `VisionContext` / `prompts.py` so the AI extracts a Task when requested.
+  - Updated `POST /api/v1/items` and `PATCH /api/v1/items/{id}` to support `task`, `is_completed`, and 3-way type switching.
+- **Frontend (`frontend/src/`):**
+  - Updated 1:1 contracts (`types/api.ts`, `api/validators.ts`, `api/client.ts`).
+  - Added `buildTaskDaySummaries` in `utils/calendarUtils.ts` with 4 distinct task-day badge colors: **Not Started** (`#7C3AED` purple), **Incomplete** (`#0EA5E9` sky, showing `done/total`), **Overdue** (`#D97706` amber), and **Done** (`#16A34A` green).
+  - Updated `HomeScreen.tsx`:
+    - List view pills: `Events` | `Tasks` | `Kill Switches`.
+    - Calendar view pills: `Events` (Events + Kill Switches multi-dot) | `Tasks` (custom count/progress badge per day, zero overlap with Events).
+    - 2-option chooser modal (`Event / Bill` vs `Task`) when tapping **Camera** or **Upload**.
+  - Updated `ItemCard.tsx` (1-tap `Done` toggle for Tasks) and `ItemDetailScreen.tsx` (3-way `Event | Task | Kill Switch` selector in Create & Edit modes).
+
+### Verification Results
+- `uv run ruff check .` & `uv run pytest -v`: 23/23 passed.
+- `uv run alembic upgrade head`: Postgres upgraded to `0004_add_task_completed`.
+- `cd frontend && npm run typecheck && npm run lint && npm test`: 0 errors, 14/14 Vitest tests passed.
+- `cd frontend && npx expo export --platform android`: Bundled 1,295 modules (`3MB` `.hbc`).
+
+## 2026-12-03 — Dark-Teal Palette & React Bits-Inspired Intro Sequence
+
+### What Changed
+- **Theme (`frontend/src/theme/colors.ts`, `frontend/app.json`, all screens/components):**
+  - Applied the full 4-color dark-teal palette (`#040D12` background, `#183D3D` surfaces/cards/calendar, `#5C8374` primary buttons/highlight pill, `#93B1A6` accents/subtext/water drop) across `App.tsx`, `HomeScreen.tsx`, `ItemDetailScreen.tsx`, `SettingsScreen.tsx`, `ItemCard.tsx`, `ExtractionErrorBanner.tsx`, `ProofZoomModal.tsx`, and `react-native-calendars`, while keeping distinct semantic status colors for badges and calendar markers.
+- **Native React Bits-Inspired Intro (`frontend/src/components/intro/`, `frontend/src/screens/IntroScreen.tsx`):**
+  - Installed `react-native-svg` via `npx expo install`.
+  - Built `CrystalizedBall.tsx` (counter-rotating organic plasma rings + rising square stardust particles in `#183D3D`/`#5C8374`/`#93B1A6`, crackle energy pulse on tap, falling `#93B1A6` water drop into the center, concentric expanding ripples, and smooth dissolve).
+  - Built `RotatingText.tsx` (`Drop` + `#5C8374` highlight pill with staggered per-character vertical slide-up cycling `date!` → `events!` → `tasks!` over 4 seconds).
+  - Wired `IntroScreen` as the initial screen in `App.tsx` with smooth fade transition into `Home`.
+
+### Verification Results
+- `cd frontend && npm run typecheck && npm run lint && npm test`: 0 errors, 14/14 Vitest tests passed.
+- `cd frontend && npx expo config --type public`: Passed.
+- `cd frontend && npx expo export --platform android`: Bundled 1,412 modules cleanly (`3.2MB` `.hbc`).
+
+## 2026-12-03 — Home Redesign, Snug RotatingText Intro, Search, Bottom Icon Nav & Connected Task Timeline
+
+### What Changed
+- **Backend (`app/models/`, `alembic/`, `app/schemas/`, `app/repositories/`, `app/routers/`):**
+  - Added `linked_event_id` (nullable indexed UUID) to `CapturedItem` with Alembic migration `0005_add_linked_event_id.py` (applied to Postgres) and automatic child unlinking when a parent Event is deleted.
+- **Intro Polish (`frontend/src/components/intro/RotatingText.tsx`, `frontend/src/screens/IntroScreen.tsx`):**
+  - Removed `CrystalizedBall.tsx`; app now launches straight into faster, snug-fitting `RotatingText` (`Drop` + word-hugging `#5C8374` pill cycling `date!` → `events!` → `tasks!` in `2.4s`).
+- **Home Redesign & Connected Tasks (`frontend/src/components/`, `frontend/src/screens/`):**
+  - Installed `@expo/vector-icons` (`Ionicons`).
+  - Added `BottomNavBar.tsx` (floating dark-teal dock with expanding active pill for `Events`, `Tasks`, `Kill Switch`, `Calendar`, and `API Keys` icon).
+  - Redesigned `ItemCard.tsx` into compact dark-teal pill cards (circular proof thumbnail/icon left, title/subtitle center, dark time/date pill right, compact action strip below, and category labels in Search mode).
+  - Added `TaskTimelineView.tsx`: Event-linked tasks visually branch beneath their parent Event node with `#5C8374`/`#93B1A6` connecting lines, while standalone tasks connect along a vertical glowing node-and-line timeline rail.
+  - Updated `HomeScreen.tsx` with top-right **Search** + **`+`** circular buttons, live cross-category Search with `Event`/`Task`/`Kill Switch` labels, and a unified **`+`** bottom sheet (`Event / Bill` vs `Task` + **Camera**, **Upload Screenshot**, **Manual Entry**).
+  - Added **Link to Event** pill selector for Tasks in `ItemDetailScreen.tsx`.
+
+### Verification Results
+- `uv run ruff check .` & `uv run pytest -v`: 23/23 passed.
+- `uv run alembic upgrade head`: Postgres upgraded to `0005_add_linked_event_id`.
+- `cd frontend && npm run typecheck && npm run lint && npm test`: 0 errors, 14/14 Vitest tests passed.
+- `cd frontend && npx expo export --platform android`: Bundled 1,377 modules (`3.4MB` `.hbc`).
+
+---
+
+## 2026-12-03 — Analytics Dashboard, Swipeable Sectioned Tasks, Lean Search & Intro Join/Split
+
+### What Changed
+- **Backend (`task_completions` + `GET /api/v1/analytics`):**
+  - Added `TaskCompletion` model (`app/models/completion.py`) and Alembic migration `0006_create_task_completions.py` (applied to PostgreSQL).
+  - Auto-records/removes `TaskCompletion` entries when toggling `is_completed` on tasks in `PATCH /api/v1/items/{id}`, and cleans up completions on item deletion.
+  - Added `GET /api/v1/analytics?timezone=...` (`app/routers/analytics.py`, `app/schemas/analytics.py`) returning KPIs (`done_today`, `current_streak`, `upcoming_events`, `upcoming_bills`, `active_tasks`, `completed_total`), a 12-week Mon–Sun activity heatmap, and 7-day daily completion bars.
+  - Added `event_end >= event_start` validation for `ItemType.TASK` in `app/routers/items.py`.
+- **Frontend:**
+  - **Intro (`RotatingText.tsx`):** Joined `"Dropdate!"` as a single title on the first frame, then split into `"Drop"` + `"events!"` and `"tasks!"`.
+  - **Progress / Analytics Tab (`AnalyticsView.tsx`, `BottomNavBar.tsx`, `HomeScreen.tsx`):** Made `Progress` the default landing tab in the 5-tab bottom dock (`Progress`, `Events`, `Tasks`, `Bills`, `Calendar`), moved **API Keys** to a circular key button in the top header (with coral alert dot when unconfigured), and built a Bklit-UI-styled `react-native-svg` Analytics dashboard (3 KPI cards, 12-week Mon–Sun interactive heatmap with tap-a-day tooltip, 7-day bar chart).
+  - **Tasks Redesign (`SwipeableTaskCard.tsx`, `TaskTimelineView.tsx`, `ItemCard.tsx`, `ItemDetailScreen.tsx`):** Added full time-range formatting (`07:00 – 08:30`) and optional task `End Time` picker; grouped active tasks into **Linked to Events**, **Daily**, **Weekly**, **Monthly & Yearly**, and **One-Time** sections; added a dedicated **Done** section; replaced the bulky task switch row with pure-RN horizontal swipe-to-complete (swipe left = Done, swipe right on Done = Undo).
+  - **Lean Search Cards (`ItemCard.tsx`, `HomeScreen.tsx`):** Passed `compact={searchOpen}` to hide action strips in Search mode.
+
+### Verification
+- `uv run alembic upgrade head` — upgraded to `0006_create_task_completions`
+- `uv run ruff check . && uv run pytest -v` — 0 lint errors, 23/23 tests passed
+- `cd frontend && npm run typecheck && npm run lint && npm test` — 0 TS/ESLint errors, 14/14 Vitest tests passed
+- `cd frontend && npx expo export --platform android` — bundled cleanly (1492 modules)
+
+### Next Steps
+- Test live on Android via Expo Go / EAS APK (`uvicorn app.main:app --reload --host 0.0.0.0 --port 8000` + `cd frontend && npx expo start`).
+
+---
+
+## 2026-12-03 — Interactive First-Run App Walkthrough & API Key / Manual Mode Guide
+
+### What Changed
+- Added tutorial completion persistence (`getTutorialCompleted` / `setTutorialCompleted`) in `frontend/src/services/secureStorage.ts`.
+- Built 5-step interactive coachmark walkthrough in `frontend/src/components/TutorialOverlay.tsx` that previews live tabs (`Progress`, `Tasks`, `Calendar`) and includes a dedicated **AI Keys vs. Manual Mode** step explaining that BYOK AI keys are 100% optional, with direct action buttons to **Set Up API Keys Now** or **Use Manual Mode (No AI Key)**.
+- Wired auto-launch on first run in `frontend/src/screens/HomeScreen.tsx` and updated the Manual Entry subtitle when no API key is configured.
+- Added an optional/manual-mode clarification note and a **Replay App Tutorial** button in `frontend/src/screens/SettingsScreen.tsx`.
+
+### Verification
+- `cd frontend && npm run typecheck && npm run lint && npm test` — 0 errors, 14/14 Vitest tests passed
+- `cd frontend && npx expo export --platform android` — bundled cleanly (1493 modules)
+
+---
+
+## 2026-12-03 — Multi-Item Vision Extraction, Recurring Task Auto-Reset & SVG Spotlight Tutorial
+
+### What Changed
+- **Multi-Item Vision Extraction & Batch Review:**
+  - Upgraded Vision schemas and prompts (`app/schemas/vision.py`, `app/services/vision/prompts.py`, `app/services/vision/_http.py`, `gemini_adapter.py`, `openai_adapter.py`, `openrouter_adapter.py`, `fallback_service.py`) to extract `{"items": [...]}` so checklists (e.g., Google Keep) and multi-event schedules split into separate items instead of merging into one note, while recognizing checkbox lists as tasks and inferring per-item repeat frequency.
+  - Added `POST /api/v1/items/extract-preview` and `POST /api/v1/items/batch` (`app/routers/items.py`, `app/schemas/item.py`, `app/repositories/item_repository.py`).
+  - Built `frontend/src/components/BatchReviewModal.tsx` and wired `HomeScreen.tsx` to route single-item extractions straight to `ItemDetailScreen` and multi-item extractions to the interactive Batch Review modal (checkboxes, inline title edit, quick Type & Repeat cycle chips, "Save Selected (N)").
+- **Recurring Task Cycle Auto-Reset:**
+  - Added `is_in_same_completion_cycle` and `sync_recurring_task_resets` in `app/repositories/item_repository.py` (invoked on `GET /api/v1/items` and `GET /api/v1/items/{id}`). Daily/Weekly/Monthly/Yearly tasks stay in Done for their current cycle and automatically reappear as Active on the next cycle while preserving all historical `TaskCompletion` rows for Analytics.
+- **True SVG Spotlight 6-Step Tutorial:**
+  - Upgraded `frontend/src/components/TutorialOverlay.tsx` with `react-native-svg` `<Mask>` cutouts + glowing accent border around exact `measureInWindow` coordinates of the Bottom Dock, `+`, `Key`, `Search`, and `Calendar` card (`statusBarTranslucent` for exact Android alignment).
+  - Added a dedicated Calendar walkthrough step (Events multi-dot view vs. Tasks 4-color count badges) and updated the BYOK AI Keys step with transparent, reassuring phrasing alongside Manual Mode.
+
+### Verification
+- `uv run ruff check . && uv run pytest -v` — 0 errors, 24/24 tests passed
+- `cd frontend && npm run typecheck && npm run lint && npm test` — 0 errors, 14/14 Vitest tests passed
+- `cd frontend && npx expo export --platform android` — bundled cleanly (1494 modules)
+
+---
+
+## 2026-12-03 — 100% Standalone On-Device Mode (SQLite + Direct BYOK Vision) & OTA Update Prompt
+
+### What Changed
+- **Custom DropDate "DD" Calendar Icon:** Generated and exported 1024×1024 `icon.png`, transparent `android-icon-foreground.png`, `#040D12` `android-icon-background.png`, Material You `android-icon-monochrome.png`, `splash-icon.png`, and `favicon.png` in `frontend/assets/`.
+- **100% Standalone On-Device Storage & Logic (Zero Server Required):**
+  - Installed `expo-sqlite` and built `frontend/src/services/localDb.ts` with local `captured_items` and `task_completions` tables, recurring task cycle auto-reset (`isInSameCompletionCycle`), and 84-day heatmap + 7-day bar analytics.
+  - Built `frontend/src/services/localVisionService.ts` for direct on-device BYOK Vision LLM failover (`Gemini -> OpenAI -> OpenRouter`) with multi-item checklist/schedule extraction.
+  - Built `frontend/src/services/localIcsService.ts` for on-device RFC 5545 `.ics` export (with `RRULE`, all-day `VALUE=DATE`, and line folding) + unit tests in `frontend/src/__tests__/localIcsService.test.ts`.
+  - Updated `frontend/src/api/client.ts` to route all CRUD, analytics, extraction, and `.ics` calls to the on-device services while preserving exact 1:1 contracts.
+- **OTA Updates with Launch-Time User Notification:**
+  - Installed `expo-updates`, configured `runtimeVersion`, `updates` (`checkAutomatically: "NEVER"`), and EAS channels (`preview`, `production`) in `frontend/app.json` and `frontend/eas.json`.
+  - Built `frontend/src/services/updateService.ts` and `frontend/src/components/UpdatePromptModal.tsx`, wired into `frontend/App.tsx` (notifies user on app open with **Update Now / Later**) and `frontend/src/screens/SettingsScreen.tsx` (**Check for App Updates** button, removed obsolete Backend Server URL requirement).
+- Updated `runbook.md` with `npx eas-cli update --branch preview|production` commands.
+
+### Verification
+- `cd frontend && npm run typecheck && npm run lint && npm test` — 0 errors, 17/17 Vitest tests passed
+- `cd frontend && npx expo config --type public && npx expo export --platform android` — bundled cleanly (1538 modules)
+
+---
+
+## 2026-12-03 — README.md & 10-Second Animated Walkthrough GIF
+
+### What Changed
+- Generated a smooth 10-second animated walkthrough GIF (`docs/demo.gif`, 18 fps, 367 KB) showcasing the Intro animation, Progress heatmap/bars, Swipeable Tasks timeline, Calendar, and Multi-Item Batch Review modal.
+- Created a concise, human-readable `README.md` displaying the DropDate "DD" logo and demo GIF, outlining features, current limitations (no cloud sync, Android-only / no iOS build yet, `.ics` export vs. OAuth calendar sync, BYOK AI requirement), and self-setup instructions pointing to `runbook.md` (including APK signing / OTA update security boundaries).
+
+---
+
+## 2026-12-03 — Rebranded to Before48: Scheduler (Icon, Intro, Package ID, Docs & Demo GIF)
+
+### What Changed
+- Generated a new **Before48** dark-teal Calendar + `"48"` + countdown clock arc icon and exported all 6 PNGs (`icon.png`, `android-icon-foreground.png`, `android-icon-background.png`, `android-icon-monochrome.png`, `splash-icon.png`, `favicon.png`) in `frontend/assets/`.
+- Updated `frontend/app.json` (`name: "Before48"`, `scheme: "before48"`, `android.package: "com.before48.scheduler"`, permission prompts) while preserving the linked EAS `projectId`.
+- Updated `frontend/src/screens/IntroScreen.tsx` to `"Before48"` → `"Before events!"` → `"Before tasks!"` → `"Before bills!"`.
+- Updated all user-facing strings across `HomeScreen.tsx`, `TutorialOverlay.tsx`, `UpdatePromptModal.tsx`, `SettingsScreen.tsx`, `localIcsService.ts`, `localVisionService.ts`, `README.md`, `runbook.md`, and re-rendered `docs/demo.gif`.
+
+### Verification
+- `cd frontend && npm run typecheck && npm run lint && npm test && npx expo config --type public` — 0 errors, 17/17 Vitest tests passed
+
+---
+
+## 2026-12-03 — Portfolio Polish: MIT License, Untracked `.agents`, & Releases README
+
+### What Changed
+- Untracked `.agents` from the Git index (`git rm -r --cached .agents`) while keeping local `.agents/` rules intact.
+- Added MIT `LICENSE` at repo root.
+- Enhanced `README.md` with a **Download Android APK** Releases badge, **Why I Built This** story, **Architecture & Engineering Highlights**, and License link.

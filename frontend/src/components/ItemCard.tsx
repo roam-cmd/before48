@@ -1,287 +1,406 @@
+import { Ionicons } from "@expo/vector-icons";
 import React from "react";
 import { Image, Pressable, StyleSheet, Switch, Text, View } from "react-native";
 
 import { computeKillSwitchSchedule } from "../services/notificationLogic";
+import { COLORS } from "../theme/colors";
 import type { ItemResponse } from "../types/api";
-import { formatCardDateTime } from "../utils/dateUtils";
+import { formatRepeatLabel, isItemOverdue } from "../utils/calendarUtils";
 import type { ProofImageSource } from "./ProofZoomModal";
 
 interface ItemCardProps {
   item: ItemResponse;
   imageSource: ProofImageSource | null;
+  showCategoryLabel?: boolean;
+  compact?: boolean;
+  noBottomMargin?: boolean;
   onPressCard: () => void;
   onPressThumb: () => void;
   onExportIcs: () => void;
   onOpenCancelUrl: () => void;
   onToggleCanceled: (nextValue: boolean) => void;
+  onToggleCompleted: (nextValue: boolean) => void;
+}
+
+function formatCompactPill(
+  startIso: string | null,
+  endIso: string | null,
+  isAllDay: boolean,
+): string {
+  if (!startIso) {
+    return "No date";
+  }
+  const start = new Date(startIso);
+  if (Number.isNaN(start.getTime())) {
+    return "Invalid";
+  }
+  if (isAllDay) {
+    return start.toLocaleDateString(undefined, { month: "short", day: "numeric" });
+  }
+  const startStr = start.toLocaleTimeString(undefined, { hour: "numeric", minute: "2-digit" });
+  if (endIso) {
+    const end = new Date(endIso);
+    if (!Number.isNaN(end.getTime()) && end.getTime() > start.getTime()) {
+      const endStr = end.toLocaleTimeString(undefined, { hour: "numeric", minute: "2-digit" });
+      return `${startStr} – ${endStr}`;
+    }
+  }
+  return startStr;
+}
+
+function formatSubDate(iso: string | null): string {
+  if (!iso) {
+    return "";
+  }
+  const parsed = new Date(iso);
+  if (Number.isNaN(parsed.getTime())) {
+    return "";
+  }
+  return parsed.toLocaleDateString(undefined, { weekday: "short", month: "short", day: "numeric" });
 }
 
 export function ItemCard({
   item,
   imageSource,
+  showCategoryLabel = false,
+  compact = false,
+  noBottomMargin = false,
   onPressCard,
   onPressThumb,
   onExportIcs,
   onOpenCancelUrl,
   onToggleCanceled,
+  onToggleCompleted,
 }: ItemCardProps): React.JSX.Element {
   const isEvent = item.item_type === "event";
-  const schedule = isEvent ? null : computeKillSwitchSchedule(item);
+  const isTask = item.item_type === "task";
+  const isKillSwitch = item.item_type === "kill_switch";
+  const overdue = isItemOverdue(item);
+  const repeatLabel = formatRepeatLabel(item.repeat_frequency, item.repeat_interval);
+  const schedule = isKillSwitch ? computeKillSwitchSchedule(item) : null;
+  const struck = (isKillSwitch && item.is_canceled) || (isTask && item.is_completed);
+
+  const primaryIso = isKillSwitch ? item.charge_date : item.event_start;
+  const endIso = isKillSwitch ? null : item.event_end;
+  const pillText = formatCompactPill(primaryIso, endIso, item.is_all_day);
+  const subtitleParts: string[] = [];
+  if (isEvent && item.venue) {
+    subtitleParts.push(item.venue);
+  }
+  const dateLabel = formatSubDate(primaryIso);
+  if (dateLabel) {
+    subtitleParts.push(dateLabel);
+  }
+  if (repeatLabel) {
+    subtitleParts.push(repeatLabel);
+  }
+
+  const categoryIcon: keyof typeof Ionicons.glyphMap = isEvent
+    ? "calendar"
+    : isTask
+      ? "checkbox"
+      : "flash";
+  const categoryColor = isEvent
+    ? COLORS.eventBlue
+    : isTask
+      ? COLORS.taskPurple
+      : COLORS.killSwitchRed;
 
   return (
-    <Pressable style={styles.card} onPress={onPressCard}>
-      <View style={styles.topRow}>
-        <Pressable onPress={onPressThumb} style={styles.thumbWrap}>
+    <Pressable
+      style={[
+        styles.card,
+        compact && styles.cardCompact,
+        noBottomMargin && styles.noBottomMargin,
+      ]}
+      onPress={onPressCard}
+    >
+      <View style={styles.mainRow}>
+        <Pressable
+          onPress={onPressThumb}
+          style={[styles.avatarWrap, compact && styles.avatarWrapCompact]}
+        >
           {imageSource ? (
-            <Image source={imageSource} style={styles.thumb} resizeMode="cover" />
+            <Image
+              source={imageSource}
+              style={[styles.avatar, compact && styles.avatarCompact]}
+              resizeMode="cover"
+            />
           ) : (
-            <View style={styles.thumbPlaceholder} />
+            <View style={[styles.iconAvatar, compact && styles.avatarCompact]}>
+              <Ionicons name={categoryIcon} size={compact ? 17 : 20} color={categoryColor} />
+            </View>
           )}
         </Pressable>
 
-        <View style={styles.meta}>
-          <View style={styles.badgeRow}>
-            <View style={[styles.badge, isEvent ? styles.eventBadge : styles.killBadge]}>
-              <Text style={[styles.badgeText, isEvent ? styles.eventBadgeText : styles.killBadgeText]}>
-                {isEvent ? "Event" : "Kill Switch"}
-              </Text>
-            </View>
-
-            {!isEvent && item.is_canceled ? (
-              <View style={styles.canceledBadge}>
-                <Text style={styles.canceledBadgeText}>Canceled</Text>
+        <View style={styles.centerCol}>
+          <Text style={[styles.title, struck && styles.strikeTitle]} numberOfLines={1}>
+            {item.title}
+          </Text>
+          <Text style={styles.subtitle} numberOfLines={1}>
+            {subtitleParts.join(" · ") || "Tap to view details"}
+          </Text>
+          <View style={styles.chipRow}>
+            {showCategoryLabel ? (
+              <View style={styles.categoryTag}>
+                <Text style={[styles.categoryTagText, { color: categoryColor }]}>
+                  {isEvent ? "Event" : isTask ? "Task" : "Kill Switch"}
+                </Text>
               </View>
             ) : null}
-
-            {!isEvent && !item.is_canceled && schedule?.kind === "urgent" ? (
-              <View style={styles.urgentBadge}>
-                <Text style={styles.urgentBadgeText}>Urgent (&lt;48h)</Text>
+            {overdue ? (
+              <View style={styles.overdueChip}>
+                <Text style={styles.overdueChipText}>Overdue</Text>
               </View>
             ) : null}
-
-            {!isEvent && !item.is_canceled && schedule?.kind === "scheduled_48h" ? (
-              <View style={styles.alertBadge}>
-                <Text style={styles.alertBadgeText}>48h Alert Set</Text>
+            {isTask && item.is_completed ? (
+              <View style={styles.doneChip}>
+                <Text style={styles.doneChipText}>Done</Text>
               </View>
             ) : null}
-
-            {!isEvent && !item.is_canceled && schedule?.kind === "past_due" ? (
-              <View style={styles.pastBadge}>
-                <Text style={styles.pastBadgeText}>Past Due</Text>
+            {isKillSwitch && item.is_canceled ? (
+              <View style={styles.canceledChip}>
+                <Text style={styles.canceledChipText}>Canceled</Text>
+              </View>
+            ) : null}
+            {isKillSwitch && !item.is_canceled && schedule?.kind === "urgent" ? (
+              <View style={styles.overdueChip}>
+                <Text style={styles.overdueChipText}>Urgent &lt;48h</Text>
+              </View>
+            ) : null}
+            {isKillSwitch && !item.is_canceled && schedule?.kind === "scheduled_48h" ? (
+              <View style={styles.doneChip}>
+                <Text style={styles.doneChipText}>48h Alert</Text>
               </View>
             ) : null}
           </View>
+        </View>
 
-          <Text style={[styles.title, item.is_canceled && styles.strikeTitle]} numberOfLines={2}>
-            {item.title}
-          </Text>
-
-          <Text style={styles.dateText}>
-            {isEvent
-              ? formatCardDateTime(item.event_start, item.is_all_day)
-              : `Charge: ${formatCardDateTime(item.charge_date, item.is_all_day)}`}
-          </Text>
-
-          {isEvent && item.venue ? (
-            <Text style={styles.subText} numberOfLines={1}>
-              {item.venue}
-            </Text>
-          ) : null}
+        <View style={[styles.timePill, overdue && styles.timePillOverdue]}>
+          <Text style={styles.timePillText}>{pillText}</Text>
         </View>
       </View>
 
-      <View style={styles.actionRow}>
-        {isEvent ? (
-          <Pressable style={styles.icsButton} onPress={onExportIcs}>
-            <Text style={styles.icsButtonText}>Export .ics</Text>
-          </Pressable>
-        ) : (
-          <>
-            {item.cancel_url ? (
-              <Pressable style={styles.cancelPageButton} onPress={onOpenCancelUrl}>
-                <Text style={styles.cancelPageText}>Open Cancel Page</Text>
-              </Pressable>
-            ) : (
-              <Text style={styles.noUrlText}>Tap card to add cancel URL</Text>
-            )}
-            <View style={styles.switchWrap}>
-              <Text style={styles.switchLabel}>Canceled</Text>
-              <Switch value={item.is_canceled} onValueChange={onToggleCanceled} />
+      {!compact ? (
+        <View style={styles.actionStrip}>
+          {isEvent ? (
+            <Pressable style={styles.icsBtn} onPress={onExportIcs}>
+              <Ionicons name="share-outline" size={14} color={COLORS.white} />
+              <Text style={styles.icsBtnText}>Export .ics</Text>
+            </Pressable>
+          ) : isTask ? (
+            <View style={styles.taskFooter}>
+              <Text style={styles.footerHint}>
+                {item.is_completed ? "Completed" : "Mark complete"}
+              </Text>
+              <Switch value={item.is_completed} onValueChange={onToggleCompleted} />
             </View>
-          </>
-        )}
-      </View>
+          ) : (
+            <View style={styles.killFooter}>
+              {item.cancel_url ? (
+                <Pressable style={styles.cancelPageBtn} onPress={onOpenCancelUrl}>
+                  <Ionicons name="open-outline" size={14} color={COLORS.white} />
+                  <Text style={styles.icsBtnText}>Cancel Page</Text>
+                </Pressable>
+              ) : (
+                <Text style={styles.footerHint}>Add cancel URL</Text>
+              )}
+              <View style={styles.switchWrap}>
+                <Text style={styles.footerHint}>Canceled</Text>
+                <Switch value={item.is_canceled} onValueChange={onToggleCanceled} />
+              </View>
+            </View>
+          )}
+        </View>
+      ) : null}
     </Pressable>
   );
 }
 
 const styles = StyleSheet.create({
   card: {
-    backgroundColor: "#FFFFFF",
-    borderRadius: 16,
-    padding: 14,
-    marginBottom: 12,
+    backgroundColor: COLORS.surface,
+    borderRadius: 20,
+    padding: 12,
+    marginBottom: 10,
     borderWidth: 1,
-    borderColor: "#E2E8F0",
-    elevation: 1,
+    borderColor: COLORS.border,
   },
-  topRow: {
+  cardCompact: {
+    borderRadius: 16,
+    paddingVertical: 9,
+    paddingHorizontal: 10,
+    marginBottom: 8,
+  },
+  noBottomMargin: {
+    marginBottom: 0,
+  },
+  mainRow: {
     flexDirection: "row",
-    gap: 12,
+    alignItems: "center",
+    gap: 10,
   },
-  thumbWrap: {
-    borderRadius: 10,
+  avatarWrap: {
+    width: 46,
+    height: 46,
+    borderRadius: 23,
     overflow: "hidden",
   },
-  thumb: {
-    width: 68,
-    height: 92,
-    backgroundColor: "#E2E8F0",
+  avatarWrapCompact: {
+    width: 38,
+    height: 38,
+    borderRadius: 19,
   },
-  thumbPlaceholder: {
-    width: 68,
-    height: 92,
-    backgroundColor: "#E2E8F0",
+  avatar: {
+    width: 46,
+    height: 46,
+    backgroundColor: COLORS.surfaceDeep,
   },
-  meta: {
-    flex: 1,
+  avatarCompact: {
+    width: 38,
+    height: 38,
+    borderRadius: 19,
+  },
+  iconAvatar: {
+    width: 46,
+    height: 46,
+    borderRadius: 23,
+    backgroundColor: COLORS.surfaceDeep,
+    alignItems: "center",
     justifyContent: "center",
+    borderWidth: 1,
+    borderColor: COLORS.border,
   },
-  badgeRow: {
-    flexDirection: "row",
-    flexWrap: "wrap",
-    gap: 6,
-    marginBottom: 6,
-  },
-  badge: {
-    paddingHorizontal: 8,
-    paddingVertical: 3,
-    borderRadius: 6,
-  },
-  eventBadge: {
-    backgroundColor: "#DBEAFE",
-  },
-  killBadge: {
-    backgroundColor: "#FFE4E6",
-  },
-  badgeText: {
-    fontSize: 11,
-    fontWeight: "700",
-  },
-  eventBadgeText: {
-    color: "#1D4ED8",
-  },
-  killBadgeText: {
-    color: "#BE123C",
-  },
-  urgentBadge: {
-    backgroundColor: "#FEF3C7",
-    paddingHorizontal: 8,
-    paddingVertical: 3,
-    borderRadius: 6,
-  },
-  urgentBadgeText: {
-    color: "#B45309",
-    fontSize: 11,
-    fontWeight: "700",
-  },
-  alertBadge: {
-    backgroundColor: "#DCFCE7",
-    paddingHorizontal: 8,
-    paddingVertical: 3,
-    borderRadius: 6,
-  },
-  alertBadgeText: {
-    color: "#15803D",
-    fontSize: 11,
-    fontWeight: "700",
-  },
-  pastBadge: {
-    backgroundColor: "#F1F5F9",
-    paddingHorizontal: 8,
-    paddingVertical: 3,
-    borderRadius: 6,
-  },
-  pastBadgeText: {
-    color: "#475569",
-    fontSize: 11,
-    fontWeight: "700",
-  },
-  canceledBadge: {
-    backgroundColor: "#E2E8F0",
-    paddingHorizontal: 8,
-    paddingVertical: 3,
-    borderRadius: 6,
-  },
-  canceledBadgeText: {
-    color: "#475569",
-    fontSize: 11,
-    fontWeight: "700",
+  centerCol: {
+    flex: 1,
   },
   title: {
-    fontSize: 16,
+    fontSize: 15,
     fontWeight: "700",
-    color: "#0F172A",
-    marginBottom: 4,
+    color: COLORS.textPrimary,
   },
   strikeTitle: {
     textDecorationLine: "line-through",
-    color: "#64748B",
+    color: COLORS.textMuted,
   },
-  dateText: {
-    fontSize: 13,
-    color: "#334155",
-    fontWeight: "500",
-  },
-  subText: {
+  subtitle: {
     fontSize: 12,
-    color: "#64748B",
+    color: COLORS.textSecondary,
     marginTop: 2,
   },
-  actionRow: {
+  chipRow: {
+    flexDirection: "row",
+    flexWrap: "wrap",
+    gap: 5,
+    marginTop: 5,
+  },
+  categoryTag: {
+    backgroundColor: COLORS.surfaceDeep,
+    paddingHorizontal: 7,
+    paddingVertical: 2,
+    borderRadius: 6,
+  },
+  categoryTagText: {
+    fontSize: 10,
+    fontWeight: "800",
+  },
+  overdueChip: {
+    backgroundColor: "#452A0A",
+    paddingHorizontal: 7,
+    paddingVertical: 2,
+    borderRadius: 6,
+  },
+  overdueChipText: {
+    color: "#FCD34D",
+    fontSize: 10,
+    fontWeight: "700",
+  },
+  doneChip: {
+    backgroundColor: "#123D28",
+    paddingHorizontal: 7,
+    paddingVertical: 2,
+    borderRadius: 6,
+  },
+  doneChipText: {
+    color: "#86EFAC",
+    fontSize: 10,
+    fontWeight: "700",
+  },
+  canceledChip: {
+    backgroundColor: "#1E2F32",
+    paddingHorizontal: 7,
+    paddingVertical: 2,
+    borderRadius: 6,
+  },
+  canceledChipText: {
+    color: "#94A3B8",
+    fontSize: 10,
+    fontWeight: "700",
+  },
+  timePill: {
+    backgroundColor: COLORS.bg,
+    paddingHorizontal: 11,
+    paddingVertical: 7,
+    borderRadius: 16,
+    borderWidth: 1,
+    borderColor: COLORS.border,
+  },
+  timePillOverdue: {
+    borderColor: COLORS.overdueAmber,
+  },
+  timePillText: {
+    color: COLORS.textPrimary,
+    fontSize: 12,
+    fontWeight: "700",
+  },
+  actionStrip: {
+    marginTop: 10,
+    paddingTop: 8,
+    borderTopWidth: 1,
+    borderTopColor: "#224B4B",
+  },
+  icsBtn: {
+    flexDirection: "row",
+    alignItems: "center",
+    alignSelf: "flex-start",
+    gap: 5,
+    backgroundColor: COLORS.primary,
+    paddingHorizontal: 12,
+    paddingVertical: 6,
+    borderRadius: 12,
+  },
+  cancelPageBtn: {
+    flexDirection: "row",
+    alignItems: "center",
+    gap: 5,
+    backgroundColor: "#E11D48",
+    paddingHorizontal: 12,
+    paddingVertical: 6,
+    borderRadius: 12,
+  },
+  icsBtnText: {
+    color: COLORS.white,
+    fontSize: 12,
+    fontWeight: "700",
+  },
+  taskFooter: {
     flexDirection: "row",
     alignItems: "center",
     justifyContent: "space-between",
-    marginTop: 12,
-    paddingTop: 10,
-    borderTopWidth: 1,
-    borderTopColor: "#F1F5F9",
   },
-  icsButton: {
-    backgroundColor: "#2563EB",
-    paddingHorizontal: 14,
-    paddingVertical: 8,
-    borderRadius: 8,
-  },
-  icsButtonText: {
-    color: "#FFFFFF",
-    fontSize: 13,
-    fontWeight: "600",
-  },
-  cancelPageButton: {
-    backgroundColor: "#E11D48",
-    paddingHorizontal: 14,
-    paddingVertical: 8,
-    borderRadius: 8,
-  },
-  cancelPageText: {
-    color: "#FFFFFF",
-    fontSize: 13,
-    fontWeight: "600",
-  },
-  noUrlText: {
-    fontSize: 12,
-    color: "#64748B",
-    fontStyle: "italic",
+  killFooter: {
+    flexDirection: "row",
+    alignItems: "center",
+    justifyContent: "space-between",
   },
   switchWrap: {
     flexDirection: "row",
     alignItems: "center",
     gap: 6,
   },
-  switchLabel: {
+  footerHint: {
     fontSize: 12,
-    color: "#475569",
+    color: COLORS.textSecondary,
     fontWeight: "600",
   },
 });

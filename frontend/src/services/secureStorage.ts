@@ -7,6 +7,7 @@ const OPENAI_KEY = "dropdate_openai_key";
 const OPENROUTER_KEY = "dropdate_openrouter_key";
 const API_BASE_URL_OVERRIDE_KEY = "dropdate_api_base_url_override";
 const NOTIFICATION_MAP_KEY = "dropdate_notification_ids";
+const TUTORIAL_COMPLETED_KEY = "dropdate_tutorial_completed";
 
 const DEFAULT_API_BASE_URL = "http://10.0.2.2:8000";
 
@@ -125,4 +126,17 @@ export async function setScheduledNotificationId(
     current[itemId] = notificationId;
   }
   await SecureStore.setItemAsync(NOTIFICATION_MAP_KEY, JSON.stringify(current));
+}
+
+export async function getTutorialCompleted(): Promise<boolean> {
+  const val = await SecureStore.getItemAsync(TUTORIAL_COMPLETED_KEY);
+  return val === "true";
+}
+
+export async function setTutorialCompleted(completed: boolean): Promise<void> {
+  if (completed) {
+    await SecureStore.setItemAsync(TUTORIAL_COMPLETED_KEY, "true");
+  } else {
+    await SecureStore.deleteItemAsync(TUTORIAL_COMPLETED_KEY);
+  }
 }

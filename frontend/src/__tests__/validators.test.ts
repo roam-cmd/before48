@@ -11,7 +11,6 @@ const VALID_ITEM = {
   id: "11111111-2222-3333-4444-555555555555",
   item_type: "event",
   title: "Founders Meetup",
-  image_url: "/api/v1/items/11111111-2222-3333-4444-555555555555/image",
   timezone: "Asia/Singapore",
   provider_used: "gemini",
   is_all_day: false,
@@ -22,6 +21,11 @@ const VALID_ITEM = {
   charge_date: null,
   cancel_url: null,
   is_canceled: false,
+  is_completed: false,
+  linked_event_id: null,
+  repeat_frequency: "none",
+  repeat_interval: 1,
+  repeat_until: null,
   created_at: "2026-12-02T10:00:00Z",
   updated_at: "2026-12-02T10:00:00Z",
 };
@@ -53,14 +57,24 @@ describe("API contract validators", () => {
     ).toThrow(ContractValidationError);
   });
 
-  it("parses ApiErrorResponse with provider_errors", () => {
+  it("parses ApiErrorResponse with provider_errors and retry_at", () => {
     const err = parseApiErrorResponse({
       detail: "All configured Vision providers failed.",
       code: "VISION_PROVIDERS_EXHAUSTED",
-      provider_errors: [{ provider: "gemini", status_code: 429, reason: "Quota" }],
+      retry_at: "2026-12-03T08:00:00Z",
+      provider_errors: [
+        {
+          provider: "gemini",
+          status_code: 429,
+          reason: "Quota",
+          retry_at: "2026-12-03T08:00:00Z",
+        },
+      ],
     });
     expect(err).not.toBeNull();
     expect(err?.code).toBe("VISION_PROVIDERS_EXHAUSTED");
+    expect(err?.retry_at).toBe("2026-12-03T08:00:00Z");
     expect(err?.provider_errors?.[0].provider).toBe("gemini");
+    expect(err?.provider_errors?.[0].retry_at).toBe("2026-12-03T08:00:00Z");
   });
 });

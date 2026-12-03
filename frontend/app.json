@@ -1,24 +1,35 @@
 {
   "expo": {
-    "name": "DropDate",
+    "name": "Before48",
     "slug": "drop-date",
-    "scheme": "dropdate",
+    "scheme": "before48",
     "version": "1.0.0",
+    "runtimeVersion": {
+      "policy": "appVersion"
+    },
+    "updates": {
+      "url": "https://u.expo.dev/2b829575-2035-4233-b850-f51f75e23784",
+      "enabled": true,
+      "checkAutomatically": "NEVER",
+      "fallbackToCacheTimeout": 0
+    },
     "orientation": "portrait",
     "icon": "./assets/icon.png",
-    "userInterfaceStyle": "light",
+    "userInterfaceStyle": "dark",
     "ios": {
       "supportsTablet": true
     },
     "android": {
-      "package": "com.dropdate.app",
+      "package": "com.before48.scheduler",
       "permissions": [
-        "RECEIVE_BOOT_COMPLETED",
-        "POST_NOTIFICATIONS",
-        "VIBRATE"
+        "android.permission.CAMERA",
+        "android.permission.RECEIVE_BOOT_COMPLETED",
+        "android.permission.POST_NOTIFICATIONS",
+        "android.permission.VIBRATE",
+        "android.permission.RECORD_AUDIO"
       ],
       "adaptiveIcon": {
-        "backgroundColor": "#E6F4FE",
+        "backgroundColor": "#040D12",
         "foregroundImage": "./assets/android-icon-foreground.png",
         "backgroundImage": "./assets/android-icon-background.png",
         "monochromeImage": "./assets/android-icon-monochrome.png"
@@ -33,7 +44,8 @@
       [
         "expo-image-picker",
         {
-          "photosPermission": "Allow DropDate to access your screenshots so it can extract events and free-trial deadlines."
+          "photosPermission": "Allow Before48 to access your screenshots so it can extract events, tasks, and free-trial deadlines.",
+          "cameraPermission": "Allow Before48 to use your camera to photograph schedules, flyers, and receipts."
         }
       ],
       "expo-notifications",
@@ -47,7 +59,14 @@
             "usesCleartextTraffic": true
           }
         }
-      ]
-    ]
+      ],
+      "expo-sqlite"
+    ],
+    "extra": {
+      "eas": {
+        "projectId": "2b829575-2035-4233-b850-f51f75e23784"
+      }
+    },
+    "owner": "roam-cmd"
   }
 }

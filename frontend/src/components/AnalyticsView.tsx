@@ -1,0 +1,378 @@
+import { Ionicons } from "@expo/vector-icons";
+import React, { useMemo, useState } from "react";
+import { Pressable, StyleSheet, Text, View } from "react-native";
+import Svg, { Line, Rect, Text as SvgText } from "react-native-svg";
+
+import { COLORS } from "../theme/colors";
+import type { AnalyticsResponse, HeatmapDay } from "../types/api";
+
+interface AnalyticsViewProps {
+  analytics: AnalyticsResponse | null;
+}
+
+const HEATMAP_COLORS = [
+  "#0B1F22", // level 0
+  "#183D3D", // level 1
+  "#2F6157", // level 2
+  "#5C8374", // level 3
+  "#93B1A6", // level 4
+] as const;
+
+const CELL_SIZE = 16;
+const CELL_GAP = 4;
+const LEFT_AXIS_W = 30;
+const TOP_AXIS_H = 18;
+const WEEKS = 12;
+const DAYS_PER_WEEK = 7;
+
+export function AnalyticsView({ analytics }: AnalyticsViewProps): React.JSX.Element {
+  const [selectedDay, setSelectedDay] = useState<HeatmapDay | null>(null);
+
+  const monthLabels = useMemo(() => {
+    if (!analytics || analytics.heatmap.length === 0) {
+      return [] as { col: number; label: string }[];
+    }
+    const labels: { col: number; label: string }[] = [];
+    let lastMonth = -1;
+    for (let col = 0; col < WEEKS; col += 1) {
+      const idx = col * DAYS_PER_WEEK;
+      const day = analytics.heatmap[idx];
+      if (!day) {
+        continue;
+      }
+      const parsed = new Date(`${day.date}T00:00:00`);
+      const m = parsed.getMonth();
+      if (m !== lastMonth) {
+        lastMonth = m;
+        labels.push({
+          col,
+          label: parsed.toLocaleDateString(undefined, { month: "short" }),
+        });
+      }
+    }
+    return labels;
+  }, [analytics]);
+
+  if (!analytics) {
+    return (
+      <View style={styles.emptyWrap}>
+        <Text style={styles.emptyText}>No analytics data available yet.</Text>
+      </View>
+    );
+  }
+
+  const gridWidth = LEFT_AXIS_W + WEEKS * (CELL_SIZE + CELL_GAP);
+  const gridHeight = TOP_AXIS_H + DAYS_PER_WEEK * (CELL_SIZE + CELL_GAP);
+
+  const maxWeekly = Math.max(
+    1,
+    ...analytics.weekly_bars.map((b) => b.completed),
+  );
+  const barChartW = 290;
+  const barChartH = 112;
+  const barTopPad = 14;
+  const barBottomPad = 24;
+  const usableBarH = barChartH - barTopPad - barBottomPad;
+  const barStep = barChartW / Math.max(1, analytics.weekly_bars.length);
+
+  return (
+    <View style={styles.container}>
+      {/* KPI Row */}
+      <View style={styles.kpiRow}>
+        <View style={styles.kpiCard}>
+          <View style={styles.kpiIconRow}>
+            <Ionicons name="checkmark-done-outline" size={16} color={COLORS.doneGreen} />
+            <Text style={styles.kpiLabel}>Done Today</Text>
+          </View>
+          <Text style={styles.kpiValue}>{analytics.done_today}</Text>
+          <Text style={styles.kpiSub}>{analytics.total_tasks_completed} total</Text>
+        </View>
+
+        <View style={styles.kpiCard}>
+          <View style={styles.kpiIconRow}>
+            <Ionicons name="flame-outline" size={16} color={COLORS.overdueAmber} />
+            <Text style={styles.kpiLabel}>Streak</Text>
+          </View>
+          <Text style={styles.kpiValue}>{analytics.current_streak_days}d</Text>
+          <Text style={styles.kpiSub}>Active days</Text>
+        </View>
+
+        <View style={styles.kpiCard}>
+          <View style={styles.kpiIconRow}>
+            <Ionicons name="calendar-outline" size={16} color={COLORS.eventBlue} />
+            <Text style={styles.kpiLabel}>Upcoming</Text>
+          </View>
+          <Text style={styles.kpiValue}>{analytics.upcoming_events_count}</Text>
+          <Text style={styles.kpiSub}>{analytics.active_kill_switches_count} bills</Text>
+        </View>
+      </View>
+
+      {/* Bklit-Styled 12-Week Activity Heatmap */}
+      <View style={styles.chartCard}>
+        <View style={styles.chartHeaderRow}>
+          <View>
+            <Text style={styles.chartTitle}>Activity Heatmap</Text>
+            <Text style={styles.chartSubtitle}>12-week momentum across tasks &amp; events</Text>
+          </View>
+          {selectedDay ? (
+            <Pressable style={styles.tooltipPill} onPress={() => setSelectedDay(null)}>
+              <Text style={styles.tooltipText}>
+                {selectedDay.date}: {selectedDay.count}
+              </Text>
+            </Pressable>
+          ) : null}
+        </View>
+
+        <View style={styles.svgCenter}>
+          <Svg width={gridWidth} height={gridHeight}>
+            {monthLabels.map((m) => (
+              <SvgText
+                key={`${m.col}-${m.label}`}
+                x={LEFT_AXIS_W + m.col * (CELL_SIZE + CELL_GAP)}
+                y={12}
+                fontSize={10}
+                fill={COLORS.accent}
+                fontWeight="600"
+              >
+                {m.label}
+              </SvgText>
+            ))}
+
+            {[
+              { row: 0, text: "Mon" },
+              { row: 2, text: "Wed" },
+              { row: 4, text: "Fri" },
+            ].map((axis) => (
+              <SvgText
+                key={axis.text}
+                x={0}
+                y={TOP_AXIS_H + axis.row * (CELL_SIZE + CELL_GAP) + 12}
+                fontSize={10}
+                fill={COLORS.textMuted}
+                fontWeight="600"
+              >
+                {axis.text}
+              </SvgText>
+            ))}
+
+            {analytics.heatmap.map((day, idx) => {
+              const col = Math.floor(idx / DAYS_PER_WEEK);
+              const row = idx % DAYS_PER_WEEK;
+              const x = LEFT_AXIS_W + col * (CELL_SIZE + CELL_GAP);
+              const y = TOP_AXIS_H + row * (CELL_SIZE + CELL_GAP);
+              const fill = HEATMAP_COLORS[Math.min(4, Math.max(0, day.level))];
+              const isSelected = selectedDay?.date === day.date;
+              return (
+                <Rect
+                  key={day.date}
+                  x={x}
+                  y={y}
+                  width={CELL_SIZE}
+                  height={CELL_SIZE}
+                  rx={4}
+                  ry={4}
+                  fill={fill}
+                  stroke={isSelected ? COLORS.white : COLORS.border}
+                  strokeWidth={isSelected ? 1.5 : 0.6}
+                  onPress={() => setSelectedDay(day)}
+                />
+              );
+            })}
+          </Svg>
+        </View>
+
+        <View style={styles.heatmapLegend}>
+          <Text style={styles.legendText}>Less</Text>
+          {HEATMAP_COLORS.map((color) => (
+            <View key={color} style={[styles.legendSwatch, { backgroundColor: color }]} />
+          ))}
+          <Text style={styles.legendText}>More</Text>
+        </View>
+      </View>
+
+      {/* Bklit-Styled 7-Day Progress Bar Chart */}
+      <View style={styles.chartCard}>
+        <Text style={styles.chartTitle}>Last 7 Days</Text>
+        <Text style={styles.chartSubtitle}>Daily completed tasks &amp; attended events</Text>
+
+        <View style={styles.svgCenter}>
+          <Svg width={barChartW} height={barChartH}>
+            {[0, 0.5, 1].map((ratio) => {
+              const y = barTopPad + usableBarH * (1 - ratio);
+              return (
+                <Line
+                  key={ratio}
+                  x1={0}
+                  x2={barChartW}
+                  y1={y}
+                  y2={y}
+                  stroke="#245252"
+                  strokeDasharray="3 3"
+                  strokeWidth={1}
+                />
+              );
+            })}
+
+            {analytics.weekly_bars.map((bar, idx) => {
+              const barW = 22;
+              const cx = idx * barStep + barStep / 2;
+              const h = bar.completed > 0 ? Math.max(8, (bar.completed / maxWeekly) * usableBarH) : 4;
+              const y = barTopPad + (usableBarH - h);
+              const isToday = idx === analytics.weekly_bars.length - 1;
+              return (
+                <React.Fragment key={bar.date}>
+                  <Rect
+                    x={cx - barW / 2}
+                    y={y}
+                    width={barW}
+                    height={h}
+                    rx={6}
+                    ry={6}
+                    fill={
+                      bar.completed === 0
+                        ? "#0B1F22"
+                        : isToday
+                          ? COLORS.accent
+                          : COLORS.primary
+                    }
+                  />
+                  {bar.completed > 0 ? (
+                    <SvgText
+                      x={cx}
+                      y={y - 4}
+                      fontSize={10}
+                      fill={COLORS.textPrimary}
+                      fontWeight="700"
+                      textAnchor="middle"
+                    >
+                      {bar.completed}
+                    </SvgText>
+                  ) : null}
+                  <SvgText
+                    x={cx}
+                    y={barChartH - 6}
+                    fontSize={11}
+                    fill={isToday ? COLORS.textPrimary : COLORS.accent}
+                    fontWeight={isToday ? "700" : "500"}
+                    textAnchor="middle"
+                  >
+                    {bar.label}
+                  </SvgText>
+                </React.Fragment>
+              );
+            })}
+          </Svg>
+        </View>
+      </View>
+    </View>
+  );
+}
+
+const styles = StyleSheet.create({
+  container: {
+    gap: 12,
+    paddingBottom: 20,
+  },
+  emptyWrap: {
+    paddingVertical: 40,
+    alignItems: "center",
+  },
+  emptyText: {
+    color: COLORS.accent,
+    fontSize: 14,
+  },
+  kpiRow: {
+    flexDirection: "row",
+    gap: 10,
+  },
+  kpiCard: {
+    flex: 1,
+    backgroundColor: COLORS.surface,
+    borderWidth: 1,
+    borderColor: COLORS.border,
+    borderRadius: 18,
+    padding: 12,
+    gap: 4,
+  },
+  kpiIconRow: {
+    flexDirection: "row",
+    alignItems: "center",
+    gap: 5,
+  },
+  kpiLabel: {
+    color: COLORS.accent,
+    fontSize: 11,
+    fontWeight: "700",
+  },
+  kpiValue: {
+    color: COLORS.textPrimary,
+    fontSize: 24,
+    fontWeight: "800",
+  },
+  kpiSub: {
+    color: COLORS.textMuted,
+    fontSize: 11,
+    fontWeight: "600",
+  },
+  chartCard: {
+    backgroundColor: COLORS.surface,
+    borderWidth: 1,
+    borderColor: COLORS.border,
+    borderRadius: 20,
+    padding: 14,
+  },
+  chartHeaderRow: {
+    flexDirection: "row",
+    alignItems: "flex-start",
+    justifyContent: "space-between",
+    marginBottom: 10,
+    gap: 8,
+  },
+  chartTitle: {
+    color: COLORS.textPrimary,
+    fontSize: 16,
+    fontWeight: "800",
+  },
+  chartSubtitle: {
+    color: COLORS.accent,
+    fontSize: 12,
+    marginTop: 2,
+    marginBottom: 8,
+  },
+  tooltipPill: {
+    backgroundColor: COLORS.bg,
+    borderWidth: 1,
+    borderColor: COLORS.accent,
+    borderRadius: 10,
+    paddingHorizontal: 9,
+    paddingVertical: 4,
+  },
+  tooltipText: {
+    color: COLORS.textPrimary,
+    fontSize: 11,
+    fontWeight: "700",
+  },
+  svgCenter: {
+    alignItems: "center",
+    paddingVertical: 4,
+  },
+  heatmapLegend: {
+    flexDirection: "row",
+    alignItems: "center",
+    justifyContent: "flex-end",
+    gap: 5,
+    marginTop: 8,
+  },
+  legendSwatch: {
+    width: 11,
+    height: 11,
+    borderRadius: 3,
+    borderWidth: 0.5,
+    borderColor: COLORS.border,
+  },
+  legendText: {
+    color: COLORS.textMuted,
+    fontSize: 10,
+    fontWeight: "600",
+  },
+});

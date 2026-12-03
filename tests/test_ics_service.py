@@ -3,7 +3,7 @@ from datetime import UTC, datetime
 
 import pytest
 
-from app.models.item import CapturedItem, ItemType
+from app.models.item import CapturedItem, ItemType, RepeatFrequency
 from app.services.ics_service import generate_ics
 
 
@@ -13,8 +13,6 @@ def test_generate_ics_timed_event_with_escaping_and_folding() -> None:
         device_id="device-12345678",
         item_type=ItemType.EVENT,
         title="Indie Concert, Night; Live\\Acoustic",
-        image_path="bucket/test.png",
-        image_mime_type="image/png",
         timezone="America/New_York",
         is_all_day=False,
         event_start=datetime(2026, 12, 15, 20, 0, tzinfo=UTC),
@@ -49,8 +47,6 @@ def test_generate_ics_defaults_end_to_one_hour_when_omitted() -> None:
         device_id="device-12345678",
         item_type=ItemType.EVENT,
         title="Quick Sync",
-        image_path="bucket/test.png",
-        image_mime_type="image/png",
         timezone="UTC",
         is_all_day=False,
         event_start=datetime(2026, 12, 20, 14, 0, tzinfo=UTC),
@@ -69,8 +65,6 @@ def test_generate_ics_all_day_uses_value_date_and_exclusive_end() -> None:
         device_id="device-12345678",
         item_type=ItemType.EVENT,
         title="Hackathon Day",
-        image_path="bucket/test.png",
-        image_mime_type="image/png",
         timezone="Asia/Singapore",
         is_all_day=True,
         event_start=datetime(2026, 12, 24, 16, 0, tzinfo=UTC),  # 2026-12-25 00:00+08:00
@@ -89,11 +83,27 @@ def test_generate_ics_rejects_kill_switch() -> None:
         device_id="device-12345678",
         item_type=ItemType.KILL_SWITCH,
         title="Spotify Premium",
-        image_path="bucket/test.png",
-        image_mime_type="image/png",
         timezone="UTC",
         charge_date=datetime(2026, 12, 28, 9, 0, tzinfo=UTC),
     )
 
     with pytest.raises(ValueError, match="event"):
         generate_ics(item)
+
+
+def test_generate_ics_includes_rrule_for_recurring_event() -> None:
+    item = CapturedItem(
+        id=uuid.uuid4(),
+        device_id="device-12345678",
+        item_type=ItemType.EVENT,
+        title="Biweekly Retro",
+        timezone="UTC",
+        is_all_day=False,
+        event_start=datetime(2026, 12, 10, 15, 0, tzinfo=UTC),
+        repeat_frequency=RepeatFrequency.WEEKLY,
+        repeat_interval=2,
+        repeat_until=datetime(2027, 3, 1, 0, 0, tzinfo=UTC),
+    )
+
+    content, _ = generate_ics(item)
+    assert "RRULE:FREQ=WEEKLY;INTERVAL=2;UNTIL=20270301T000000Z\r\n" in content

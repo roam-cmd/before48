@@ -20,28 +20,40 @@ export function configureForegroundNotifications(): void {
 
 export async function ensureNotificationChannel(): Promise<void> {
   if (Platform.OS === "android") {
-    await Notifications.setNotificationChannelAsync(KILL_SWITCH_CHANNEL_ID, {
-      name: "Kill Switch 48h Alerts",
-      importance: Notifications.AndroidImportance.HIGH,
-      vibrationPattern: [0, 250, 250, 250],
-      lightColor: "#E11D48",
-    });
+    try {
+      await Notifications.setNotificationChannelAsync(KILL_SWITCH_CHANNEL_ID, {
+        name: "Kill Switch 48h Alerts",
+        importance: Notifications.AndroidImportance.HIGH,
+        vibrationPattern: [0, 250, 250, 250],
+        lightColor: "#E11D48",
+      });
+    } catch {
+      // Expo Go on Android may reject channel creation; local scheduling still works in standalone APKs.
+    }
   }
 }
 
 export async function getNotificationPermissionGranted(): Promise<boolean> {
-  const existing = await Notifications.getPermissionsAsync();
-  return existing.granted;
+  try {
+    const existing = await Notifications.getPermissionsAsync();
+    return existing.granted;
+  } catch {
+    return false;
+  }
 }
 
 export async function requestNotificationPermission(): Promise<boolean> {
   await ensureNotificationChannel();
-  const existing = await Notifications.getPermissionsAsync();
-  if (existing.granted) {
-    return true;
+  try {
+    const existing = await Notifications.getPermissionsAsync();
+    if (existing.granted) {
+      return true;
+    }
+    const requested = await Notifications.requestPermissionsAsync();
+    return requested.granted;
+  } catch {
+    return false;
   }
-  const requested = await Notifications.requestPermissionsAsync();
-  return requested.granted;
 }
 
 export async function cancelItemNotification(itemId: string): Promise<void> {
@@ -80,20 +92,24 @@ export async function syncItemNotification(
     ? "Your trial or renewal charges in under 48 hours. Tap to cancel now."
     : "Renews in 48 hours. Tap to open the cancellation link or mark canceled.";
 
-  const notificationId = await Notifications.scheduleNotificationAsync({
-    content: {
-      title,
-      body,
-      data: { itemId: item.id },
-      sound: true,
-    },
-    trigger: {
-      type: Notifications.SchedulableTriggerInputTypes.DATE,
-      date: plan.triggerAt,
-      channelId: KILL_SWITCH_CHANNEL_ID,
-    },
-  });
+  try {
+    const notificationId = await Notifications.scheduleNotificationAsync({
+      content: {
+        title,
+        body,
+        data: { itemId: item.id },
+        sound: true,
+      },
+      trigger: {
+        type: Notifications.SchedulableTriggerInputTypes.DATE,
+        date: plan.triggerAt,
+        channelId: KILL_SWITCH_CHANNEL_ID,
+      },
+    });
 
-  await setScheduledNotificationId(item.id, notificationId);
-  return plan.kind;
+    await setScheduledNotificationId(item.id, notificationId);
+    return plan.kind;
+  } catch {
+    return "permission_denied";
+  }
 }

@@ -1,10 +1,11 @@
-export type ItemType = "event" | "kill_switch";
+export type ItemType = "event" | "kill_switch" | "task";
+export type CaptureMode = "event_or_kill_switch" | "task";
+export type RepeatFrequency = "none" | "daily" | "weekly" | "monthly" | "yearly";
 
 export interface ItemResponse {
   id: string;
   item_type: ItemType;
   title: string;
-  image_url: string;
   timezone: string;
   provider_used: string | null;
   is_all_day: boolean;
@@ -15,6 +16,11 @@ export interface ItemResponse {
   charge_date: string | null;
   cancel_url: string | null;
   is_canceled: boolean;
+  is_completed: boolean;
+  linked_event_id: string | null;
+  repeat_frequency: RepeatFrequency;
+  repeat_interval: number;
+  repeat_until: string | null;
   created_at: string;
   updated_at: string;
 }
@@ -22,6 +28,50 @@ export interface ItemResponse {
 export interface ItemListResponse {
   items: ItemResponse[];
   total: number;
+}
+
+export interface ItemCreateRequest {
+  item_type: ItemType;
+  title: string;
+  timezone: string;
+  is_all_day: boolean;
+  event_start?: string | null;
+  event_end?: string | null;
+  venue?: string | null;
+  notes?: string | null;
+  charge_date?: string | null;
+  cancel_url?: string | null;
+  is_canceled?: boolean;
+  is_completed?: boolean;
+  linked_event_id?: string | null;
+  repeat_frequency?: RepeatFrequency;
+  repeat_interval?: number;
+  repeat_until?: string | null;
+}
+
+export interface ExtractedItemPreview {
+  item_type: ItemType;
+  title: string;
+  is_all_day: boolean;
+  event_start: string | null;
+  event_end: string | null;
+  venue: string | null;
+  notes: string | null;
+  charge_date: string | null;
+  cancel_url: string | null;
+  repeat_frequency: RepeatFrequency;
+  repeat_interval: number;
+  repeat_until: string | null;
+}
+
+export interface ExtractPreviewResponse {
+  items: ExtractedItemPreview[];
+  provider_used: string;
+  timezone: string;
+}
+
+export interface ItemBatchCreateRequest {
+  items: ItemCreateRequest[];
 }
 
 export interface ItemUpdateRequest {
@@ -36,21 +86,50 @@ export interface ItemUpdateRequest {
   charge_date?: string | null;
   cancel_url?: string | null;
   is_canceled?: boolean;
+  is_completed?: boolean;
+  linked_event_id?: string | null;
+  repeat_frequency?: RepeatFrequency;
+  repeat_interval?: number;
+  repeat_until?: string | null;
 }
 
 export interface ProviderFailureDetail {
   provider: string;
   status_code: number | null;
   reason: string;
+  retry_at: string | null;
 }
 
 export interface ApiErrorResponse {
   detail: string;
   code: string;
   provider_errors: ProviderFailureDetail[] | null;
+  retry_at: string | null;
 }
 
 export interface HealthResponse {
   status: string;
   service: string;
+}
+
+export interface HeatmapDay {
+  date: string;
+  count: number;
+  level: number;
+}
+
+export interface WeeklyBar {
+  label: string;
+  date: string;
+  completed: number;
+}
+
+export interface AnalyticsResponse {
+  done_today: number;
+  total_tasks_completed: number;
+  current_streak_days: number;
+  upcoming_events_count: number;
+  active_kill_switches_count: number;
+  heatmap: HeatmapDay[];
+  weekly_bars: WeeklyBar[];
 }

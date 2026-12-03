@@ -281,3 +281,113 @@ def test_vision_keys_repr_redacts_secrets() -> None:
     assert "super-secret-value" not in repr(keys)
     assert "super-secret-value" not in str(keys)
     assert repr(keys) == "VisionKeys(gemini=True, openai=False, openrouter=False)"
+
+
+async def test_gemini_adapter_falls_back_across_models_on_503() -> None:
+    requested_urls: list[str] = []
+
+    def handler(request: httpx.Request) -> httpx.Response:
+        requested_urls.append(str(request.url))
+        if "gemini-3.8-flash" in str(request.url):
+            return httpx.Response(
+                503,
+                json={"error": {"message": "This model is currently experiencing high demand."}},
+            )
+        return httpx.Response(
+            200,
+            json={
+                "candidates": [
+                    {
+                        "content": {
+                            "parts": [
+                                {
+                                    "text": json.dumps(
+                                        {
+                                            "item_type": "event",
+                                            "title": "Design Review",
+                                            "is_all_day": False,
+                                            "event_start": "2026-12-12T10:00:00+08:00",
+                                            "event_end": None,
+                                            "venue": "Zoom",
+                                            "notes": None,
+                                            "charge_date": None,
+                                            "cancel_url": None,
+                                        }
+                                    )
+                                }
+                            ]
+                        }
+                    }
+                ]
+            },
+        )
+
+    adapter = GeminiAdapter(
+        model="gemini-3.8-flash,gemini-3.5-flash-lite",
+        transport=httpx.MockTransport(handler),
+    )
+    result = await adapter.extract(_sample_context(), "test-key")
+
+    assert result.title == "Design Review"
+    assert len(requested_urls) == 2
+    assert "gemini-3.8-flash" in requested_urls[0]
+    assert "gemini-3.5-flash-lite" in requested_urls[1]
+
+
+def test_extract_retry_at_headers_body_and_pacific_midnight() -> None:
+    from datetime import UTC
+
+    from app.services.vision._http import extract_retry_at
+
+    now = datetime(2026, 12, 3, 4, 0, 0, tzinfo=UTC)  # 20:00 PT on Dec 2
+
+    # 1. Retry-After seconds
+    r1 = httpx.Response(429, headers={"Retry-After": "90"})
+    assert extract_retry_at("openai", r1, now_utc=now) == datetime(
+        2026, 12, 3, 4, 1, 30, tzinfo=UTC
+    )
+
+    # 2. OpenAI relative duration header
+    r2 = httpx.Response(429, headers={"x-ratelimit-reset-requests": "2m30s"})
+    assert extract_retry_at("openai", r2, now_utc=now) == datetime(
+        2026, 12, 3, 4, 2, 30, tzinfo=UTC
+    )
+
+    # 3. Gemini error.details[].retryDelay
+    r3 = httpx.Response(
+        429,
+        json={"error": {"message": "Quota exceeded", "details": [{"retryDelay": "45s"}]}},
+    )
+    assert extract_retry_at("gemini", r3, now_utc=now) == datetime(
+        2026, 12, 3, 4, 0, 45, tzinfo=UTC
+    )
+
+    # 4. Gemini daily quota fallback -> next midnight America/Los_Angeles (08:00 UTC in Dec PST)
+    r4 = httpx.Response(429, json={"error": {"message": "Daily quota exceeded"}})
+    assert extract_retry_at("gemini", r4, now_utc=now) == datetime(2026, 12, 3, 8, 0, 0, tzinfo=UTC)
+
+
+async def test_fallback_service_picks_soonest_retry_at() -> None:
+    from datetime import UTC, timedelta
+
+    now = datetime.now(UTC)
+    later = now + timedelta(hours=3)
+    sooner = now + timedelta(minutes=5)
+    calls: list[str] = []
+    service = FallbackVisionService(
+        providers=[
+            _StubProvider(
+                "gemini", RetryableVisionError("gemini", 429, "Daily limit", later), calls
+            ),
+            _StubProvider(
+                "openai", RetryableVisionError("openai", 429, "RPM limit", sooner), calls
+            ),
+        ],
+        settings=Settings(allow_server_key_fallback=False),
+    )
+    keys = VisionKeys(gemini_key=SecretStr("g"), openai_key=SecretStr("o"))
+
+    with pytest.raises(AllVisionProvidersFailedError) as exc_info:
+        await service.extract(_sample_context(), keys)
+
+    assert exc_info.value.retry_at == sooner

@@ -1,3 +1,4 @@
+import type { NativeStackScreenProps } from "@react-navigation/native-stack";
 import React, { useEffect, useState } from "react";
 import {
   ActivityIndicator,
@@ -11,41 +12,42 @@ import {
 } from "react-native";
 import { SafeAreaView } from "react-native-safe-area-context";
 
-import { checkHealth } from "../api/client";
+import type { RootStackParamList } from "../navigation/types";
 import {
   getNotificationPermissionGranted,
   requestNotificationPermission,
 } from "../services/notificationService";
 import {
-  getApiBaseUrlOverride,
-  getEnvApiBaseUrl,
   getOrCreateDeviceId,
   getVisionKeys,
-  saveApiBaseUrlOverride,
   saveVisionKeys,
+  setTutorialCompleted,
 } from "../services/secureStorage";
-import { validateApiBaseUrl } from "../utils/dateUtils";
+import {
+  checkForOtaUpdate,
+  downloadAndApplyOtaUpdate,
+} from "../services/updateService";
 
-export function SettingsScreen(): React.JSX.Element {
+type Props = NativeStackScreenProps<RootStackParamList, "Settings">;
+
+export function SettingsScreen({ navigation }: Props): React.JSX.Element {
   const [loading, setLoading] = useState<boolean>(true);
   const [saving, setSaving] = useState<boolean>(false);
-  const [testingHealth, setTestingHealth] = useState<boolean>(false);
+  const [checkingUpdate, setCheckingUpdate] = useState<boolean>(false);
 
   const [geminiKey, setGeminiKey] = useState<string>("");
   const [openaiKey, setOpenaiKey] = useState<string>("");
   const [openrouterKey, setOpenrouterKey] = useState<string>("");
   const [showKeys, setShowKeys] = useState<boolean>(false);
 
-  const [apiOverride, setApiOverride] = useState<string>("");
   const [deviceId, setDeviceId] = useState<string>("");
   const [notifGranted, setNotifGranted] = useState<boolean>(false);
 
   useEffect(() => {
     let active = true;
     const load = async () => {
-      const [keys, override, devId, granted] = await Promise.all([
+      const [keys, devId, granted] = await Promise.all([
         getVisionKeys(),
-        getApiBaseUrlOverride(),
         getOrCreateDeviceId(),
         getNotificationPermissionGranted(),
       ]);
@@ -55,7 +57,6 @@ export function SettingsScreen(): React.JSX.Element {
       setGeminiKey(keys.geminiKey ?? "");
       setOpenaiKey(keys.openaiKey ?? "");
       setOpenrouterKey(keys.openrouterKey ?? "");
-      setApiOverride(override ?? "");
       setDeviceId(devId);
       setNotifGranted(granted);
       setLoading(false);
@@ -67,26 +68,14 @@ export function SettingsScreen(): React.JSX.Element {
   }, []);
 
   const handleSave = async () => {
-    const trimmedOverride = apiOverride.trim();
-    if (trimmedOverride) {
-      const validation = validateApiBaseUrl(trimmedOverride);
-      if (!validation.ok) {
-        Alert.alert("Invalid Server URL", validation.error);
-        return;
-      }
-    }
-
     setSaving(true);
     try {
-      await Promise.all([
-        saveVisionKeys({
-          geminiKey: geminiKey.trim() || null,
-          openaiKey: openaiKey.trim() || null,
-          openrouterKey: openrouterKey.trim() || null,
-        }),
-        saveApiBaseUrlOverride(trimmedOverride || null),
-      ]);
-      Alert.alert("Saved", "Encrypted API keys and server settings saved on-device.");
+      await saveVisionKeys({
+        geminiKey: geminiKey.trim() || null,
+        openaiKey: openaiKey.trim() || null,
+        openrouterKey: openrouterKey.trim() || null,
+      });
+      navigation.goBack();
     } catch (err) {
       Alert.alert(
         "Save Failed",
@@ -97,29 +86,45 @@ export function SettingsScreen(): React.JSX.Element {
     }
   };
 
-  const handleTestHealth = async () => {
-    const trimmedOverride = apiOverride.trim();
-    let targetUrl: string | undefined;
-    if (trimmedOverride) {
-      const validation = validateApiBaseUrl(trimmedOverride);
-      if (!validation.ok) {
-        Alert.alert("Invalid Server URL", validation.error);
+  const handleCheckUpdate = async () => {
+    setCheckingUpdate(true);
+    try {
+      const result = await checkForOtaUpdate();
+      if (!result.supported) {
+        Alert.alert(
+          "Updates Info",
+          "OTA updates are checked automatically in standalone .apk builds.",
+        );
         return;
       }
-      targetUrl = validation.normalized;
-    }
-
-    setTestingHealth(true);
-    try {
-      const health = await checkHealth(targetUrl);
-      Alert.alert("Connected", `Server responded: ${health.service} (${health.status})`);
-    } catch (err) {
+      if (result.error) {
+        Alert.alert("Update Check Failed", result.error);
+        return;
+      }
+      if (!result.isAvailable) {
+        Alert.alert("Up to Date", "You are already running the latest version of Before48.");
+        return;
+      }
       Alert.alert(
-        "Connection Failed",
-        err instanceof Error ? err.message : "Could not reach backend server.",
+        "Update Available",
+        "A newer version of Before48 is ready. Download and restart now?",
+        [
+          { text: "Later", style: "cancel" },
+          {
+            text: "Update Now",
+            onPress: () => {
+              void downloadAndApplyOtaUpdate().catch((err) => {
+                Alert.alert(
+                  "Update Failed",
+                  err instanceof Error ? err.message : "Could not download update.",
+                );
+              });
+            },
+          },
+        ],
       );
     } finally {
-      setTestingHealth(false);
+      setCheckingUpdate(false);
     }
   };
 
@@ -129,15 +134,20 @@ export function SettingsScreen(): React.JSX.Element {
     if (!granted) {
       Alert.alert(
         "Permission Denied",
-        "Enable notifications for DropDate in Android system settings to receive 48h Kill Switch alerts.",
+        "Enable notifications for Before48 in Android system settings to receive 48h Kill Switch alerts.",
       );
     }
+  };
+
+  const handleReplayTutorial = async () => {
+    await setTutorialCompleted(false);
+    navigation.goBack();
   };
 
   if (loading) {
     return (
       <SafeAreaView style={styles.centered}>
-        <ActivityIndicator size="large" color="#2563EB" />
+        <ActivityIndicator size="large" color="#93B1A6" />
       </SafeAreaView>
     );
   }
@@ -152,8 +162,10 @@ export function SettingsScreen(): React.JSX.Element {
           </Pressable>
         </View>
         <Text style={styles.helperText}>
-          Keys are stored strictly in Android Keystore via expo-secure-store and sent per-request.
-          Failover priority: 1. Gemini → 2. OpenAI → 3. OpenRouter.
+          Optional — only needed if you want AI to read your screenshots or camera photos. Prefer
+          not to use AI? Leave these blank and use Manual Entry for Events, Tasks, .ics export, and
+          48h Kill Switch alerts. Keys stay strictly in Android Keystore and failover in order: 1.
+          Gemini → 2. OpenAI → 3. OpenRouter.
         </Text>
 
         <Text style={styles.label}>1. Gemini API Key</Text>
@@ -162,6 +174,7 @@ export function SettingsScreen(): React.JSX.Element {
           value={geminiKey}
           onChangeText={setGeminiKey}
           placeholder="AIza..."
+          placeholderTextColor="#6F9488"
           secureTextEntry={!showKeys}
           autoCapitalize="none"
           autoCorrect={false}
@@ -173,6 +186,7 @@ export function SettingsScreen(): React.JSX.Element {
           value={openaiKey}
           onChangeText={setOpenaiKey}
           placeholder="sk-..."
+          placeholderTextColor="#6F9488"
           secureTextEntry={!showKeys}
           autoCapitalize="none"
           autoCorrect={false}
@@ -184,43 +198,35 @@ export function SettingsScreen(): React.JSX.Element {
           value={openrouterKey}
           onChangeText={setOpenrouterKey}
           placeholder="sk-or-..."
+          placeholderTextColor="#6F9488"
           secureTextEntry={!showKeys}
           autoCapitalize="none"
           autoCorrect={false}
         />
 
-        <Text style={styles.sectionTitle}>Backend Server</Text>
-        <Text style={styles.helperText}>
-          Default from environment: {getEnvApiBaseUrl()}. Override below for a physical phone on
-          LAN (e.g. http://192.168.1.100:8000) or HTTPS production URL.
-        </Text>
-
-        <TextInput
-          style={styles.input}
-          value={apiOverride}
-          onChangeText={setApiOverride}
-          placeholder={getEnvApiBaseUrl()}
-          autoCapitalize="none"
-          autoCorrect={false}
-          keyboardType="url"
-        />
-
         <View style={styles.rowActions}>
-          <Pressable
-            style={[styles.secondaryBtn, testingHealth && styles.btnDisabled]}
-            onPress={() => void handleTestHealth()}
-            disabled={testingHealth}
-          >
-            <Text style={styles.secondaryBtnText}>
-              {testingHealth ? "Testing..." : "Test Connection"}
-            </Text>
-          </Pressable>
           <Pressable
             style={[styles.primaryBtn, saving && styles.btnDisabled]}
             onPress={() => void handleSave()}
             disabled={saving}
           >
-            <Text style={styles.primaryBtnText}>{saving ? "Saving..." : "Save Settings"}</Text>
+            <Text style={styles.primaryBtnText}>{saving ? "Saving..." : "Save API Keys"}</Text>
+          </Pressable>
+        </View>
+
+        <Text style={styles.sectionTitle}>Standalone Mode & App Updates</Text>
+        <View style={styles.infoBox}>
+          <Text style={styles.infoText}>
+            Storage: 100% On-Device (SQLite) — no backend server required.
+          </Text>
+          <Pressable
+            style={[styles.secondaryBtn, checkingUpdate && styles.btnDisabled]}
+            onPress={() => void handleCheckUpdate()}
+            disabled={checkingUpdate}
+          >
+            <Text style={styles.secondaryBtnText}>
+              {checkingUpdate ? "Checking..." : "Check for App Updates"}
+            </Text>
           </Pressable>
         </View>
 
@@ -236,6 +242,16 @@ export function SettingsScreen(): React.JSX.Element {
           ) : null}
         </View>
 
+        <Text style={styles.sectionTitle}>App Walkthrough</Text>
+        <View style={styles.infoBox}>
+          <Text style={styles.infoText}>
+            Need a refresher on API keys, manual mode, swipe gestures, or alerts?
+          </Text>
+          <Pressable style={styles.enableBtn} onPress={() => void handleReplayTutorial()}>
+            <Text style={styles.enableBtnText}>Replay App Tutorial</Text>
+          </Pressable>
+        </View>
+
         <Text style={styles.sectionTitle}>Device Scope ID</Text>
         <Text style={styles.deviceIdText} selectable>
           {deviceId}
@@ -248,12 +264,13 @@ export function SettingsScreen(): React.JSX.Element {
 const styles = StyleSheet.create({
   safeArea: {
     flex: 1,
-    backgroundColor: "#F8FAFC",
+    backgroundColor: "#040D12",
   },
   centered: {
     flex: 1,
     justifyContent: "center",
     alignItems: "center",
+    backgroundColor: "#040D12",
   },
   scrollContent: {
     padding: 16,
@@ -267,38 +284,38 @@ const styles = StyleSheet.create({
   sectionTitle: {
     fontSize: 16,
     fontWeight: "800",
-    color: "#0F172A",
+    color: "#F0F7F4",
     marginTop: 14,
     marginBottom: 4,
   },
   toggleLink: {
-    color: "#2563EB",
+    color: "#93B1A6",
     fontSize: 13,
     fontWeight: "700",
     marginTop: 10,
   },
   helperText: {
     fontSize: 12,
-    color: "#64748B",
+    color: "#93B1A6",
     lineHeight: 18,
     marginBottom: 8,
   },
   label: {
     fontSize: 13,
     fontWeight: "700",
-    color: "#334155",
+    color: "#93B1A6",
     marginTop: 8,
     marginBottom: 4,
   },
   input: {
-    backgroundColor: "#FFFFFF",
+    backgroundColor: "#183D3D",
     borderWidth: 1,
-    borderColor: "#CBD5E1",
+    borderColor: "#2A5858",
     borderRadius: 10,
     paddingHorizontal: 12,
     paddingVertical: 10,
     fontSize: 14,
-    color: "#0F172A",
+    color: "#F0F7F4",
   },
   rowActions: {
     flexDirection: "row",
@@ -307,7 +324,7 @@ const styles = StyleSheet.create({
   },
   primaryBtn: {
     flex: 1,
-    backgroundColor: "#0F172A",
+    backgroundColor: "#5C8374",
     paddingVertical: 13,
     borderRadius: 10,
     alignItems: "center",
@@ -319,13 +336,15 @@ const styles = StyleSheet.create({
   },
   secondaryBtn: {
     flex: 1,
-    backgroundColor: "#E2E8F0",
+    backgroundColor: "#183D3D",
+    borderWidth: 1,
+    borderColor: "#5C8374",
     paddingVertical: 13,
     borderRadius: 10,
     alignItems: "center",
   },
   secondaryBtnText: {
-    color: "#0F172A",
+    color: "#F0F7F4",
     fontSize: 14,
     fontWeight: "700",
   },
@@ -333,20 +352,20 @@ const styles = StyleSheet.create({
     opacity: 0.7,
   },
   infoBox: {
-    backgroundColor: "#FFFFFF",
+    backgroundColor: "#183D3D",
     borderWidth: 1,
-    borderColor: "#E2E8F0",
+    borderColor: "#2A5858",
     borderRadius: 10,
     padding: 12,
     gap: 8,
   },
   infoText: {
     fontSize: 13,
-    color: "#334155",
+    color: "#F0F7F4",
     fontWeight: "600",
   },
   enableBtn: {
-    backgroundColor: "#2563EB",
+    backgroundColor: "#5C8374",
     paddingVertical: 10,
     borderRadius: 8,
     alignItems: "center",
@@ -358,8 +377,10 @@ const styles = StyleSheet.create({
   },
   deviceIdText: {
     fontSize: 12,
-    color: "#475569",
-    backgroundColor: "#E2E8F0",
+    color: "#93B1A6",
+    backgroundColor: "#183D3D",
+    borderWidth: 1,
+    borderColor: "#2A5858",
     padding: 10,
     borderRadius: 8,
   },

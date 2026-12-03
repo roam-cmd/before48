@@ -5,7 +5,7 @@ from slowapi.middleware import SlowAPIMiddleware
 
 from app.core.config import get_settings
 from app.core.rate_limit import limiter
-from app.routers import health, items
+from app.routers import analytics, health, items
 from app.schemas.item import ApiErrorResponse
 from app.services.storage_service import ImageTooLargeError, InvalidImageError
 from app.services.vision import (
@@ -79,6 +79,7 @@ def create_app() -> FastAPI:
                 detail="All configured Vision providers failed or hit quota limits.",
                 code="VISION_PROVIDERS_EXHAUSTED",
                 provider_errors=exc.failures,
+                retry_at=exc.retry_at,
             ),
         )
 
@@ -98,6 +99,7 @@ def create_app() -> FastAPI:
 
     app.include_router(health.router)
     app.include_router(items.router)
+    app.include_router(analytics.router)
     return app
 
 

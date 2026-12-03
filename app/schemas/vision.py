@@ -4,7 +4,7 @@ from zoneinfo import ZoneInfo
 
 from pydantic import BaseModel, ConfigDict, Field
 
-from app.models.item import ItemType
+from app.models.item import ItemType, RepeatFrequency
 
 _URL_PLACEHOLDERS = {"unknown", "n/a", "na", "none", "null", "-", ""}
 
@@ -23,6 +23,17 @@ class VisionExtractionPayload(BaseModel):
     notes: str | None = Field(default=None, max_length=2000)
     charge_date: datetime | None = None
     cancel_url: str | None = Field(default=None, max_length=1000)
+    repeat_frequency: RepeatFrequency = RepeatFrequency.NONE
+    repeat_interval: int = Field(default=1, ge=1, le=365)
+    repeat_until: datetime | None = None
+
+
+class VisionBatchExtractionPayload(BaseModel):
+    """Multi-item wrapper returned when a screenshot contains 1 or more items."""
+
+    model_config = ConfigDict(extra="forbid")
+
+    items: list[VisionExtractionPayload] = Field(min_length=1, max_length=30)
 
 
 def _clean_optional_str(value: str | None) -> str | None:
@@ -72,11 +83,22 @@ def normalize_extraction(
     event_end = ensure_aware_datetime(payload.event_end, client_tz)
     charge_date = ensure_aware_datetime(payload.charge_date, client_tz)
 
+    repeat_frequency = payload.repeat_frequency
+    repeat_interval = 1 if repeat_frequency == RepeatFrequency.NONE else payload.repeat_interval
+    repeat_until = (
+        None
+        if repeat_frequency == RepeatFrequency.NONE
+        else ensure_aware_datetime(payload.repeat_until, client_tz)
+    )
+
     if payload.item_type == ItemType.EVENT:
         if event_start is None:
             raise ValueError("event_start is required when item_type is 'event'.")
         if event_end is not None and event_end < event_start:
             raise ValueError("event_end must not precede event_start.")
+    elif payload.item_type == ItemType.TASK:
+        if event_start is None:
+            raise ValueError("event_start (due date) is required when item_type is 'task'.")
     elif payload.item_type == ItemType.KILL_SWITCH:
         if charge_date is None:
             raise ValueError("charge_date is required when item_type is 'kill_switch'.")
@@ -95,4 +117,16 @@ def normalize_extraction(
         notes=notes,
         charge_date=charge_date,
         cancel_url=cancel_url,
+        repeat_frequency=repeat_frequency,
+        repeat_interval=repeat_interval,
+        repeat_until=repeat_until,
     )
+
+
+def normalize_batch_extraction(
+    items: list[VisionExtractionPayload], client_tz: ZoneInfo
+) -> list[VisionExtractionPayload]:
+    """Normalize every extracted item in a multi-item screenshot response."""
+    if not items:
+        raise ValueError("Extraction returned zero items.")
+    return [normalize_extraction(item, client_tz) for item in items]

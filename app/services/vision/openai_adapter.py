@@ -3,10 +3,10 @@ import base64
 import httpx
 
 from app.schemas.vision import VisionExtractionPayload
-from app.services.vision._http import post_vision_json, validate_vision_text
+from app.services.vision._http import post_vision_json, validate_vision_batch_text
 from app.services.vision.base import NonRetryableVisionError, VisionContext
 from app.services.vision.prompts import (
-    EXTRACTION_JSON_SCHEMA,
+    BATCH_EXTRACTION_JSON_SCHEMA,
     SYSTEM_PROMPT,
     build_user_prompt,
 )
@@ -27,7 +27,9 @@ class OpenAIAdapter:
         self.timeout = timeout
         self.transport = transport
 
-    async def extract(self, ctx: VisionContext, api_key: str) -> VisionExtractionPayload:
+    async def extract_many(
+        self, ctx: VisionContext, api_key: str
+    ) -> list[VisionExtractionPayload]:
         url = "https://api.openai.com/v1/chat/completions"
         headers = {
             "Content-Type": "application/json",
@@ -41,9 +43,9 @@ class OpenAIAdapter:
             "response_format": {
                 "type": "json_schema",
                 "json_schema": {
-                    "name": "dropdate_extraction",
+                    "name": "dropdate_batch_extraction",
                     "strict": True,
-                    "schema": EXTRACTION_JSON_SCHEMA,
+                    "schema": BATCH_EXTRACTION_JSON_SCHEMA,
                 },
             },
             "messages": [
@@ -76,4 +78,8 @@ class OpenAIAdapter:
 
         if not isinstance(text, str):
             raise NonRetryableVisionError(self.name, 422, "OpenAI message content is not a string.")
-        return validate_vision_text(self.name, text, ctx.timezone)
+        return validate_vision_batch_text(self.name, text, ctx.timezone)
+
+    async def extract(self, ctx: VisionContext, api_key: str) -> VisionExtractionPayload:
+        items = await self.extract_many(ctx, api_key)
+        return items[0]

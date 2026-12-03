@@ -2,7 +2,7 @@ import re
 from datetime import UTC, datetime, timedelta
 from zoneinfo import ZoneInfo
 
-from app.models.item import CapturedItem, ItemType
+from app.models.item import CapturedItem, ItemType, RepeatFrequency
 
 
 def _escape_ics_text(value: str) -> str:
@@ -108,6 +108,14 @@ def generate_ics(item: CapturedItem) -> tuple[str, str]:
         )
         lines.append(f"DTSTART:{start_utc.strftime('%Y%m%dT%H%M%SZ')}")
         lines.append(f"DTEND:{end_utc.strftime('%Y%m%dT%H%M%SZ')}")
+
+    if item.repeat_frequency != RepeatFrequency.NONE:
+        rrule_parts = [f"FREQ={item.repeat_frequency.value.upper()}"]
+        if item.repeat_interval > 1:
+            rrule_parts.append(f"INTERVAL={item.repeat_interval}")
+        if item.repeat_until is not None:
+            rrule_parts.append(f"UNTIL={_format_utc(item.repeat_until)}")
+        lines.append(f"RRULE:{';'.join(rrule_parts)}")
 
     if item.venue:
         lines.append(f"LOCATION:{_escape_ics_text(item.venue)}")

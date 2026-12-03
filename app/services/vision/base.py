@@ -1,5 +1,6 @@
 from dataclasses import dataclass
-from typing import Protocol
+from datetime import datetime
+from typing import Literal, Protocol
 from zoneinfo import ZoneInfo
 
 from app.schemas.item import ProviderFailureDetail
@@ -14,6 +15,7 @@ class VisionContext:
     mime_type: str
     local_datetime_iso: str
     timezone: ZoneInfo
+    capture_mode: Literal["event_or_kill_switch", "task"] = "event_or_kill_switch"
 
 
 class VisionConfigurationError(Exception):
@@ -23,10 +25,17 @@ class VisionConfigurationError(Exception):
 class RetryableVisionError(Exception):
     """Raised only on HTTP 429, 5xx, or network timeouts/transport errors."""
 
-    def __init__(self, provider: str, status_code: int | None, reason: str) -> None:
+    def __init__(
+        self,
+        provider: str,
+        status_code: int | None,
+        reason: str,
+        retry_at: datetime | None = None,
+    ) -> None:
         self.provider = provider
         self.status_code = status_code
         self.reason = reason
+        self.retry_at = retry_at
         super().__init__(f"{provider} failed ({status_code}): {reason}")
 
 
@@ -43,8 +52,13 @@ class NonRetryableVisionError(Exception):
 class AllVisionProvidersFailedError(Exception):
     """Raised when all configured Vision providers fail with retryable errors."""
 
-    def __init__(self, failures: list[ProviderFailureDetail]) -> None:
+    def __init__(
+        self,
+        failures: list[ProviderFailureDetail],
+        retry_at: datetime | None = None,
+    ) -> None:
         self.failures = failures
+        self.retry_at = retry_at
         super().__init__("All configured Vision providers failed.")
 
 

@@ -26,10 +26,10 @@ class Settings(BaseSettings):
     openai_api_key: SecretStr | None = None
     openrouter_api_key: SecretStr | None = None
 
-    gemini_model: str = "gemini-2.5-flash"
+    gemini_model: str = "gemini-3.8-flash,gemini-3.6-flash,gemini-3.5-flash-lite"
     openai_model: str = "gpt-4o-mini"
     openrouter_model: str = "anthropic/claude-3.5-sonnet"
-    vision_timeout_seconds: float = 25.0
+    vision_timeout_seconds: float = 45.0
 
     rate_limit_extract: str = "20/minute"
 

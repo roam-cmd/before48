@@ -1,10 +1,16 @@
 import type {
+  AnalyticsResponse,
   ApiErrorResponse,
+  ExtractedItemPreview,
+  ExtractPreviewResponse,
   HealthResponse,
+  HeatmapDay,
   ItemListResponse,
   ItemResponse,
   ItemType,
   ProviderFailureDetail,
+  RepeatFrequency,
+  WeeklyBar,
 } from "../types/api";
 
 export class ContractValidationError extends Error {
@@ -55,8 +61,22 @@ function expectNumber(obj: Record<string, unknown>, key: string): number {
 
 function expectItemType(obj: Record<string, unknown>, key: string): ItemType {
   const value = obj[key];
-  if (value !== "event" && value !== "kill_switch") {
+  if (value !== "event" && value !== "kill_switch" && value !== "task") {
     throw new ContractValidationError(`Invalid item_type '${String(value)}'.`);
+  }
+  return value;
+}
+
+function expectRepeatFrequency(obj: Record<string, unknown>, key: string): RepeatFrequency {
+  const value = obj[key];
+  if (
+    value !== "none" &&
+    value !== "daily" &&
+    value !== "weekly" &&
+    value !== "monthly" &&
+    value !== "yearly"
+  ) {
+    throw new ContractValidationError(`Invalid repeat_frequency '${String(value)}'.`);
   }
   return value;
 }
@@ -70,7 +90,6 @@ export function parseItemResponse(raw: unknown): ItemResponse {
     id: expectString(raw, "id"),
     item_type: expectItemType(raw, "item_type"),
     title: expectString(raw, "title"),
-    image_url: expectString(raw, "image_url"),
     timezone: expectString(raw, "timezone"),
     provider_used: expectNullableString(raw, "provider_used"),
     is_all_day: expectBoolean(raw, "is_all_day"),
@@ -81,6 +100,11 @@ export function parseItemResponse(raw: unknown): ItemResponse {
     charge_date: expectNullableString(raw, "charge_date"),
     cancel_url: expectNullableString(raw, "cancel_url"),
     is_canceled: expectBoolean(raw, "is_canceled"),
+    is_completed: expectBoolean(raw, "is_completed"),
+    linked_event_id: expectNullableString(raw, "linked_event_id"),
+    repeat_frequency: expectRepeatFrequency(raw, "repeat_frequency"),
+    repeat_interval: expectNumber(raw, "repeat_interval"),
+    repeat_until: expectNullableString(raw, "repeat_until"),
     created_at: expectString(raw, "created_at"),
     updated_at: expectString(raw, "updated_at"),
   };
@@ -115,6 +139,7 @@ function parseProviderFailureDetail(raw: unknown): ProviderFailureDetail {
     provider: expectString(raw, "provider"),
     status_code: statusCode,
     reason: expectString(raw, "reason"),
+    retry_at: expectNullableString(raw, "retry_at"),
   };
 }
 
@@ -132,10 +157,17 @@ export function parseApiErrorResponse(raw: unknown): ApiErrorResponse | null {
     }
     providerErrors = raw.provider_errors.map((entry) => parseProviderFailureDetail(entry));
   }
+  const retryAt =
+    raw.retry_at === null || raw.retry_at === undefined
+      ? null
+      : typeof raw.retry_at === "string"
+        ? raw.retry_at
+        : null;
   return {
     detail: raw.detail,
     code: raw.code,
     provider_errors: providerErrors,
+    retry_at: retryAt,
   };
 }
 
@@ -146,5 +178,73 @@ export function parseHealthResponse(raw: unknown): HealthResponse {
   return {
     status: expectString(raw, "status"),
     service: expectString(raw, "service"),
+  };
+}
+
+function parseHeatmapDay(raw: unknown): HeatmapDay {
+  if (!isRecord(raw)) {
+    throw new ContractValidationError("Expected HeatmapDay object.");
+  }
+  return {
+    date: expectString(raw, "date"),
+    count: expectNumber(raw, "count"),
+    level: expectNumber(raw, "level"),
+  };
+}
+
+function parseWeeklyBar(raw: unknown): WeeklyBar {
+  if (!isRecord(raw)) {
+    throw new ContractValidationError("Expected WeeklyBar object.");
+  }
+  return {
+    label: expectString(raw, "label"),
+    date: expectString(raw, "date"),
+    completed: expectNumber(raw, "completed"),
+  };
+}
+
+export function parseAnalyticsResponse(raw: unknown): AnalyticsResponse {
+  if (!isRecord(raw) || !Array.isArray(raw.heatmap) || !Array.isArray(raw.weekly_bars)) {
+    throw new ContractValidationError("Expected AnalyticsResponse object.");
+  }
+  return {
+    done_today: expectNumber(raw, "done_today"),
+    total_tasks_completed: expectNumber(raw, "total_tasks_completed"),
+    current_streak_days: expectNumber(raw, "current_streak_days"),
+    upcoming_events_count: expectNumber(raw, "upcoming_events_count"),
+    active_kill_switches_count: expectNumber(raw, "active_kill_switches_count"),
+    heatmap: raw.heatmap.map((d) => parseHeatmapDay(d)),
+    weekly_bars: raw.weekly_bars.map((b) => parseWeeklyBar(b)),
+  };
+}
+
+function parseExtractedItemPreview(raw: unknown): ExtractedItemPreview {
+  if (!isRecord(raw)) {
+    throw new ContractValidationError("Expected ExtractedItemPreview object.");
+  }
+  return {
+    item_type: expectItemType(raw, "item_type"),
+    title: expectString(raw, "title"),
+    is_all_day: expectBoolean(raw, "is_all_day"),
+    event_start: expectNullableString(raw, "event_start"),
+    event_end: expectNullableString(raw, "event_end"),
+    venue: expectNullableString(raw, "venue"),
+    notes: expectNullableString(raw, "notes"),
+    charge_date: expectNullableString(raw, "charge_date"),
+    cancel_url: expectNullableString(raw, "cancel_url"),
+    repeat_frequency: expectRepeatFrequency(raw, "repeat_frequency"),
+    repeat_interval: expectNumber(raw, "repeat_interval"),
+    repeat_until: expectNullableString(raw, "repeat_until"),
+  };
+}
+
+export function parseExtractPreviewResponse(raw: unknown): ExtractPreviewResponse {
+  if (!isRecord(raw) || !Array.isArray(raw.items)) {
+    throw new ContractValidationError("Expected ExtractPreviewResponse object.");
+  }
+  return {
+    items: raw.items.map((entry) => parseExtractedItemPreview(entry)),
+    provider_used: expectString(raw, "provider_used"),
+    timezone: expectString(raw, "timezone"),
   };
 }

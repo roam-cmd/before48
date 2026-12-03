@@ -2,11 +2,13 @@ import { createNavigationContainerRef, NavigationContainer } from "@react-naviga
 import { createNativeStackNavigator } from "@react-navigation/native-stack";
 import * as Notifications from "expo-notifications";
 import { StatusBar } from "expo-status-bar";
-import React, { useEffect } from "react";
+import React, { useEffect, useState } from "react";
 import { SafeAreaProvider } from "react-native-safe-area-context";
 
+import { UpdatePromptModal } from "./src/components/UpdatePromptModal";
 import type { RootStackParamList } from "./src/navigation/types";
 import { HomeScreen } from "./src/screens/HomeScreen";
+import { IntroScreen } from "./src/screens/IntroScreen";
 import { ItemDetailScreen } from "./src/screens/ItemDetailScreen";
 import { SettingsScreen } from "./src/screens/SettingsScreen";
 import {
@@ -14,6 +16,11 @@ import {
   ensureNotificationChannel,
 } from "./src/services/notificationService";
 import { getOrCreateDeviceId } from "./src/services/secureStorage";
+import {
+  checkForOtaUpdate,
+  downloadAndApplyOtaUpdate,
+} from "./src/services/updateService";
+import { COLORS } from "./src/theme/colors";
 
 configureForegroundNotifications();
 
@@ -21,9 +28,19 @@ const Stack = createNativeStackNavigator<RootStackParamList>();
 const navigationRef = createNavigationContainerRef<RootStackParamList>();
 
 export default function App(): React.JSX.Element {
+  const [updateModalOpen, setUpdateModalOpen] = useState<boolean>(false);
+  const [downloadingUpdate, setDownloadingUpdate] = useState<boolean>(false);
+  const [updateError, setUpdateError] = useState<string | null>(null);
+
   useEffect(() => {
     void getOrCreateDeviceId();
     void ensureNotificationChannel();
+
+    void checkForOtaUpdate().then((res) => {
+      if (res.isAvailable) {
+        setUpdateModalOpen(true);
+      }
+    });
 
     const sub = Notifications.addNotificationResponseReceivedListener((response) => {
       const data = response.notification.request.content.data;
@@ -44,32 +61,57 @@ export default function App(): React.JSX.Element {
   return (
     <SafeAreaProvider>
       <NavigationContainer ref={navigationRef}>
-        <StatusBar style="dark" />
+        <StatusBar style="light" />
         <Stack.Navigator
-          initialRouteName="Home"
+          initialRouteName="Intro"
           screenOptions={{
-            headerStyle: { backgroundColor: "#F8FAFC" },
-            headerTintColor: "#0F172A",
-            headerTitleStyle: { fontWeight: "700" },
+            headerStyle: { backgroundColor: COLORS.bg },
+            headerTintColor: COLORS.textPrimary,
+            headerTitleStyle: { fontWeight: "700", color: COLORS.textPrimary },
+            contentStyle: { backgroundColor: COLORS.bg },
           }}
         >
           <Stack.Screen
+            name="Intro"
+            component={IntroScreen}
+            options={{ headerShown: false, animation: "fade" }}
+          />
+          <Stack.Screen
             name="Home"
             component={HomeScreen}
-            options={{ headerShown: false }}
+            options={{ headerShown: false, animation: "fade" }}
           />
           <Stack.Screen
             name="ItemDetail"
             component={ItemDetailScreen}
-            options={{ title: "Edit Item" }}
+            options={({ route }) => ({
+              title: route.params?.itemId ? "Edit Item" : "New Item",
+            })}
           />
           <Stack.Screen
             name="Settings"
             component={SettingsScreen}
-            options={{ title: "API Keys & Server" }}
+            options={{ title: "API Keys & Settings" }}
           />
         </Stack.Navigator>
       </NavigationContainer>
+
+      <UpdatePromptModal
+        visible={updateModalOpen}
+        downloading={downloadingUpdate}
+        errorMessage={updateError}
+        onDismiss={() => setUpdateModalOpen(false)}
+        onUpdateNow={() => {
+          setDownloadingUpdate(true);
+          setUpdateError(null);
+          void downloadAndApplyOtaUpdate().catch((err) => {
+            setDownloadingUpdate(false);
+            setUpdateError(
+              err instanceof Error ? err.message : "Could not download update.",
+            );
+          });
+        }}
+      />
     </SafeAreaProvider>
   );
 }

@@ -42,10 +42,10 @@ class FallbackVisionService:
         }
         return server_map.get(provider_name)
 
-    async def extract(
+    async def extract_many(
         self, ctx: VisionContext, request_keys: VisionKeys
-    ) -> tuple[VisionExtractionPayload, str]:
-        """Run configured providers in order and return (payload, provider_used)."""
+    ) -> tuple[list[VisionExtractionPayload], str]:
+        """Run configured providers in order and return (items, provider_used)."""
         candidates: list[tuple[VisionProvider, SecretStr]] = []
         for provider in self.providers:
             secret = self._resolve_key(provider.name, request_keys)
@@ -60,15 +60,29 @@ class FallbackVisionService:
         failures: list[ProviderFailureDetail] = []
         for provider, secret in candidates:
             try:
-                result = await provider.extract(ctx, secret.get_secret_value())
-                return result, provider.name
+                extract_many_fn = getattr(provider, "extract_many", None)
+                if callable(extract_many_fn):
+                    results = await extract_many_fn(ctx, secret.get_secret_value())
+                    return results, provider.name
+                single = await provider.extract(ctx, secret.get_secret_value())
+                return [single], provider.name
             except RetryableVisionError as exc:
                 failures.append(
                     ProviderFailureDetail(
                         provider=exc.provider,
                         status_code=exc.status_code,
                         reason=exc.reason,
+                        retry_at=exc.retry_at,
                     )
                 )
 
-        raise AllVisionProvidersFailedError(failures)
+        retry_candidates = [f.retry_at for f in failures if f.retry_at is not None]
+        soonest_retry_at = min(retry_candidates) if retry_candidates else None
+        raise AllVisionProvidersFailedError(failures, retry_at=soonest_retry_at)
+
+    async def extract(
+        self, ctx: VisionContext, request_keys: VisionKeys
+    ) -> tuple[VisionExtractionPayload, str]:
+        """Run configured providers in order and return (first_payload, provider_used)."""
+        items, provider_name = await self.extract_many(ctx, request_keys)
+        return items[0], provider_name
