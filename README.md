@@ -21,7 +21,7 @@
 
 ## Why I Built This
 
-I built **Before48: Scheduler** to replace my own messy, task-and-event-driven notes in Google Keep and forgotten screenshots sitting in my phone gallery—concert flyers, class schedules, daily habit checklists, and "your 7-day free trial ends next Tuesday" emails.
+I built **Before48: Scheduler** to replace my own messy, task-and-event-driven notes in Google Keep and forgotten screenshots sitting in my phone gallery; concert flyers, class schedules, daily habit checklists, and "your 7-day free trial ends next Tuesday" emails.
 
 Instead of another bloated productivity suite requiring accounts and subscriptions, Before48 is a fast, **100% standalone Android utility** designed to catch everything *before* the 48-hour cutoff:
 
