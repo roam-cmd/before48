@@ -5,7 +5,7 @@
 <h1 align="center">Before48: Scheduler</h1>
 
 <p align="center">
-  <strong>Turn messy screenshots, flyers, checklists, and free-trial emails into clean calendar events, tasks, and 48-hour cancel alerts—right on your Android phone.</strong>
+  <strong>Turn messy screenshots, flyers, checklists, and free-trial emails into clean calendar events, tasks, and 48-hour cancel alerts, right on your Android phone.</strong>
 </p>
 
 <p align="center">
