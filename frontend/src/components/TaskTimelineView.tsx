@@ -13,6 +13,7 @@ interface TaskTimelineViewProps {
   tasks: ItemResponse[];
   events: ItemResponse[];
   imageSources: Record<string, ProofImageSource>;
+  missedTaskReasons?: Record<string, string>;
   onPressItem: (item: ItemResponse) => void;
   onPressThumb: (item: ItemResponse, source: ProofImageSource) => void;
   onToggleCompleted: (item: ItemResponse, nextVal: boolean) => void;
@@ -24,9 +25,12 @@ interface TaskSection {
   items: ItemResponse[];
 }
 
-function getTaskNodeColor(task: ItemResponse): string {
+function getTaskNodeColor(task: ItemResponse, isMissed: boolean): string {
   if (task.is_completed) {
     return COLORS.doneGreen;
+  }
+  if (isMissed) {
+    return COLORS.killSwitchRed;
   }
   if (isItemOverdue(task)) {
     return COLORS.overdueAmber;
@@ -34,20 +38,23 @@ function getTaskNodeColor(task: ItemResponse): string {
   return COLORS.taskPurple;
 }
 
-export function TaskTimelineView({
+function TaskTimelineViewComponent({
   tasks,
   events,
   imageSources,
+  missedTaskReasons,
   onPressItem,
   onPressThumb,
   onToggleCompleted,
 }: TaskTimelineViewProps): React.JSX.Element {
-  const { linkedGroups, activeSections, doneTasks } = useMemo(() => {
+  const { missedTasks, linkedGroups, activeSections, doneTasks } = useMemo(() => {
+    const reasons = missedTaskReasons ?? {};
     const eventById = new Map<string, ItemResponse>();
     for (const ev of events) {
       eventById.set(ev.id, ev);
     }
 
+    const missed: { task: ItemResponse; reason: string }[] = [];
     const grouped = new Map<string, { parent: ItemResponse; children: ItemResponse[] }>();
     const daily: ItemResponse[] = [];
     const weekly: ItemResponse[] = [];
@@ -58,6 +65,15 @@ export function TaskTimelineView({
     for (const task of tasks) {
       if (task.is_completed) {
         done.push(task);
+        continue;
+      }
+
+      const explicitReason = reasons[task.id];
+      if (explicitReason || isItemOverdue(task)) {
+        missed.push({
+          task,
+          reason: explicitReason ?? "Overdue",
+        });
         continue;
       }
 
@@ -98,46 +114,90 @@ export function TaskTimelineView({
     }
 
     return {
+      missedTasks: missed,
       linkedGroups: Array.from(grouped.values()),
       activeSections: sections,
       doneTasks: done,
     };
-  }, [events, tasks]);
+  }, [events, missedTaskReasons, tasks]);
 
-  const hasActiveTasks = linkedGroups.length > 0 || activeSections.length > 0;
+  const hasActiveTasks =
+    missedTasks.length > 0 || linkedGroups.length > 0 || activeSections.length > 0;
 
   const renderNodeRow = (
     task: ItemResponse,
     isFirst: boolean,
     isLast: boolean,
     branchedFromEvent: boolean,
+    missedReason?: string,
   ) => {
-    const nodeColor = getTaskNodeColor(task);
+    const isMissed = Boolean(missedReason);
+    const nodeColor = getTaskNodeColor(task, isMissed);
     const source = imageSources[task.id] ?? null;
 
     return (
       <View key={task.id} style={styles.nodeRow}>
         <View style={styles.railCol}>
-          <View
-            style={[
-              styles.railLineTop,
-              isFirst && !branchedFromEvent && styles.railHidden,
-            ]}
-          />
-          <View style={[styles.nodeOuter, { borderColor: nodeColor }]}>
+          {isMissed ? (
             <View
               style={[
-                styles.nodeInner,
-                { backgroundColor: task.is_completed ? nodeColor : COLORS.bg },
+                styles.dashedRailTop,
+                isFirst && !branchedFromEvent && styles.dashedRailHidden,
               ]}
             />
+          ) : (
+            <View
+              style={[
+                styles.railLineTop,
+                isFirst && !branchedFromEvent && styles.railHidden,
+              ]}
+            />
+          )}
+
+          <View
+            style={[
+              styles.nodeOuter,
+              { borderColor: nodeColor },
+              isMissed && styles.missedNodeOuter,
+            ]}
+          >
+            {isMissed ? (
+              <Ionicons name="alert" size={10} color={COLORS.killSwitchRed} />
+            ) : (
+              <View
+                style={[
+                  styles.nodeInner,
+                  { backgroundColor: task.is_completed ? nodeColor : COLORS.bg },
+                ]}
+              />
+            )}
           </View>
-          <View style={[styles.railLineBottom, isLast && styles.railHidden]} />
+
+          {isMissed ? (
+            <View
+              style={[styles.dashedRailBottom, isLast && styles.dashedRailHidden]}
+            />
+          ) : (
+            <View style={[styles.railLineBottom, isLast && styles.railHidden]} />
+          )}
         </View>
 
-        <View style={styles.branchConnector} />
+        {isMissed ? (
+          <View style={styles.brokenConnector}>
+            <View style={styles.brokenDash} />
+            <View style={styles.brokenDash} />
+          </View>
+        ) : (
+          <View style={styles.branchConnector} />
+        )}
 
         <View style={styles.cardSlot}>
+          {missedReason ? (
+            <View style={styles.missedReasonRow}>
+              <Ionicons name="warning-outline" size={11} color={COLORS.killSwitchRed} />
+              <Text style={styles.missedReasonText}>{missedReason}</Text>
+            </View>
+          ) : null}
           <SwipeableTaskCard
             item={task}
             imageSource={source}
@@ -160,6 +220,23 @@ export function TaskTimelineView({
         <View style={styles.swipeHintRow}>
           <Ionicons name="arrow-back" size={12} color={COLORS.accent} />
           <Text style={styles.swipeHintText}>Swipe left on a task to mark Done</Text>
+        </View>
+      ) : null}
+
+      {missedTasks.length > 0 ? (
+        <View style={[styles.sectionBlock, styles.missedSection]}>
+          <View style={styles.sectionHeaderRow}>
+            <View style={styles.missedHeaderTitle}>
+              <Ionicons name="alert-circle" size={14} color={COLORS.killSwitchRed} />
+              <Text style={[styles.sectionHeading, styles.missedHeading]}>
+                Missed · Broken Chain ({missedTasks.length})
+              </Text>
+            </View>
+            <Text style={styles.missedSubHint}>Swipe left to repair</Text>
+          </View>
+          {missedTasks.map(({ task, reason }, idx) =>
+            renderNodeRow(task, idx === 0, idx === missedTasks.length - 1, false, reason),
+          )}
         </View>
       ) : null}
 
@@ -226,6 +303,8 @@ export function TaskTimelineView({
   );
 }
 
+export const TaskTimelineView = React.memo(TaskTimelineViewComponent);
+
 const styles = StyleSheet.create({
   container: {
     paddingBottom: 24,
@@ -245,6 +324,36 @@ const styles = StyleSheet.create({
   },
   sectionBlock: {
     marginBottom: 14,
+  },
+  missedSection: {
+    paddingBottom: 10,
+    borderBottomWidth: 1,
+    borderBottomColor: "#3D1F28",
+  },
+  missedHeaderTitle: {
+    flexDirection: "row",
+    alignItems: "center",
+    gap: 5,
+  },
+  missedHeading: {
+    color: COLORS.killSwitchRed,
+  },
+  missedSubHint: {
+    color: "#FDA4AF",
+    fontSize: 10.5,
+    fontWeight: "600",
+  },
+  missedReasonRow: {
+    flexDirection: "row",
+    alignItems: "center",
+    gap: 4,
+    marginBottom: 4,
+    marginLeft: 2,
+  },
+  missedReasonText: {
+    color: "#FDA4AF",
+    fontSize: 10.5,
+    fontWeight: "700",
   },
   sectionHeaderRow: {
     flexDirection: "row",
@@ -343,6 +452,25 @@ const styles = StyleSheet.create({
   railHidden: {
     backgroundColor: "transparent",
   },
+  dashedRailTop: {
+    width: 2,
+    height: 36,
+    borderLeftWidth: 2,
+    borderStyle: "dashed",
+    borderColor: COLORS.killSwitchRed,
+    opacity: 0.75,
+  },
+  dashedRailBottom: {
+    width: 2,
+    flex: 1,
+    borderLeftWidth: 2,
+    borderStyle: "dashed",
+    borderColor: COLORS.killSwitchRed,
+    opacity: 0.75,
+  },
+  dashedRailHidden: {
+    borderColor: "transparent",
+  },
   nodeOuter: {
     width: 14,
     height: 14,
@@ -351,6 +479,13 @@ const styles = StyleSheet.create({
     alignItems: "center",
     justifyContent: "center",
     backgroundColor: COLORS.bg,
+  },
+  missedNodeOuter: {
+    width: 18,
+    height: 18,
+    borderRadius: 9,
+    borderWidth: 1.8,
+    backgroundColor: "#31141E",
   },
   nodeInner: {
     width: 6,
@@ -363,6 +498,21 @@ const styles = StyleSheet.create({
     backgroundColor: COLORS.accent,
     marginTop: 30,
     opacity: 0.75,
+  },
+  brokenConnector: {
+    width: 10,
+    flexDirection: "row",
+    alignItems: "center",
+    justifyContent: "space-between",
+    marginTop: 44,
+    height: 2,
+  },
+  brokenDash: {
+    width: 4,
+    height: 2,
+    borderRadius: 1,
+    backgroundColor: COLORS.killSwitchRed,
+    opacity: 0.8,
   },
   cardSlot: {
     flex: 1,

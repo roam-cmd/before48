@@ -125,6 +125,7 @@ export function HomeScreen({ navigation }: Props): React.JSX.Element {
   const addBtnRef = useRef<React.ComponentRef<typeof View> | null>(null);
   const dockRef = useRef<React.ComponentRef<typeof View> | null>(null);
   const calendarCardRef = useRef<React.ComponentRef<typeof View> | null>(null);
+  const hasLoadedOnceRef = useRef<boolean>(false);
 
   const [loading, setLoading] = useState<boolean>(true);
   const [refreshing, setRefreshing] = useState<boolean>(false);
@@ -141,7 +142,7 @@ export function HomeScreen({ navigation }: Props): React.JSX.Element {
   const loadFeed = useCallback(async (isRefresh = false) => {
     if (isRefresh) {
       setRefreshing(true);
-    } else {
+    } else if (!hasLoadedOnceRef.current) {
       setLoading(true);
     }
     setLoadError(null);
@@ -153,6 +154,7 @@ export function HomeScreen({ navigation }: Props): React.JSX.Element {
         hasAnyVisionKey(),
         getTutorialCompleted(),
       ]);
+      hasLoadedOnceRef.current = true;
       setItems(listResult.items);
       if (analyticsResult) {
         setAnalytics(analyticsResult);
@@ -306,7 +308,7 @@ export function HomeScreen({ navigation }: Props): React.JSX.Element {
     const result = await ImagePicker.launchCameraAsync({
       mediaTypes: ["images"],
       allowsEditing: false,
-      quality: 0.9,
+      quality: 0.65,
     });
     if (result.canceled || result.assets.length === 0) {
       return;
@@ -336,7 +338,7 @@ export function HomeScreen({ navigation }: Props): React.JSX.Element {
     const result = await ImagePicker.launchImageLibraryAsync({
       mediaTypes: ["images"],
       allowsEditing: false,
-      quality: 0.9,
+      quality: 0.65,
     });
     if (result.canceled || result.assets.length === 0) {
       return;
@@ -389,15 +391,21 @@ export function HomeScreen({ navigation }: Props): React.JSX.Element {
   }, []);
 
   const handleToggleCanceled = useCallback(async (item: ItemResponse, nextCanceled: boolean) => {
+    // Optimistic update for instant UI responsiveness.
+    setItems((prev) =>
+      prev.map((entry) =>
+        entry.id === item.id ? { ...entry, is_canceled: nextCanceled } : entry,
+      ),
+    );
     try {
       const updated = await updateItem(item.id, { is_canceled: nextCanceled });
       await syncItemNotification(updated);
       setItems((prev) => prev.map((entry) => (entry.id === updated.id ? updated : entry)));
-      const refreshed = await getAnalytics().catch(() => null);
-      if (refreshed) {
-        setAnalytics(refreshed);
-      }
+      void getAnalytics()
+        .then((refreshed) => setAnalytics(refreshed))
+        .catch(() => undefined);
     } catch (err) {
+      setItems((prev) => prev.map((entry) => (entry.id === item.id ? item : entry)));
       Alert.alert(
         "Update Failed",
         err instanceof Error ? err.message : "Could not update item status.",
@@ -406,14 +414,20 @@ export function HomeScreen({ navigation }: Props): React.JSX.Element {
   }, []);
 
   const handleToggleCompleted = useCallback(async (item: ItemResponse, nextCompleted: boolean) => {
+    // Optimistic update so swipe-to-complete feels instantaneous.
+    setItems((prev) =>
+      prev.map((entry) =>
+        entry.id === item.id ? { ...entry, is_completed: nextCompleted } : entry,
+      ),
+    );
     try {
       const updated = await updateItem(item.id, { is_completed: nextCompleted });
       setItems((prev) => prev.map((entry) => (entry.id === updated.id ? updated : entry)));
-      const refreshed = await getAnalytics().catch(() => null);
-      if (refreshed) {
-        setAnalytics(refreshed);
-      }
+      void getAnalytics()
+        .then((refreshed) => setAnalytics(refreshed))
+        .catch(() => undefined);
     } catch (err) {
+      setItems((prev) => prev.map((entry) => (entry.id === item.id ? item : entry)));
       Alert.alert(
         "Update Failed",
         err instanceof Error ? err.message : "Could not update task status.",
@@ -500,13 +514,6 @@ export function HomeScreen({ navigation }: Props): React.JSX.Element {
     void setTutorialCompleted(true);
   }, []);
 
-  const handleTutorialOpenApiKeys = useCallback(() => {
-    setTutorialOpen(false);
-    setSpotlightRect(null);
-    void setTutorialCompleted(true);
-    navigation.navigate("Settings");
-  }, [navigation]);
-
   const handleTutorialStepChange = useCallback((tab: ActiveTab, spotlight: SpotlightKey) => {
     setSearchOpen(false);
     setSearchQuery("");
@@ -540,6 +547,12 @@ export function HomeScreen({ navigation }: Props): React.JSX.Element {
 
     // Wait a tick for tab transition layout (e.g., Calendar mount) before measuring.
     setTimeout(measureTarget, 120);
+  }, []);
+
+  const handleSelectTab = useCallback((tab: ActiveTab) => {
+    setSearchOpen(false);
+    setSearchQuery("");
+    setActiveTab(tab);
   }, []);
 
   const openAddSheet = () => {
@@ -891,6 +904,7 @@ export function HomeScreen({ navigation }: Props): React.JSX.Element {
                 tasks={taskItems}
                 events={eventItems}
                 imageSources={imageSources}
+                missedTaskReasons={analytics?.missed_task_reasons}
                 onPressItem={(item) =>
                   navigation.navigate("ItemDetail", { itemId: item.id, initialItem: item })
                 }
@@ -936,14 +950,7 @@ export function HomeScreen({ navigation }: Props): React.JSX.Element {
       </View>
 
       <View ref={dockRef} collapsable={false}>
-        <BottomNavBar
-          activeTab={activeTab}
-          onSelectTab={(tab) => {
-            setSearchOpen(false);
-            setSearchQuery("");
-            setActiveTab(tab);
-          }}
-        />
+        <BottomNavBar activeTab={activeTab} onSelectTab={handleSelectTab} />
       </View>
 
       <Modal
@@ -1045,10 +1052,8 @@ export function HomeScreen({ navigation }: Props): React.JSX.Element {
 
       <TutorialOverlay
         visible={tutorialOpen}
-        hasKeys={hasKeys}
         targetRect={spotlightRect}
         onStepChange={handleTutorialStepChange}
-        onOpenApiKeys={handleTutorialOpenApiKeys}
         onComplete={handleCompleteTutorial}
       />
 

@@ -1,10 +1,12 @@
 import type { NativeStackScreenProps } from "@react-navigation/native-stack";
-import React, { useCallback, useRef } from "react";
+import React, { useCallback, useEffect, useRef } from "react";
 import { Animated, Pressable, StyleSheet } from "react-native";
 import { SafeAreaView } from "react-native-safe-area-context";
 
 import { RotatingText } from "../components/intro/RotatingText";
 import type { RootStackParamList } from "../navigation/types";
+import { warmupLocalDb } from "../services/localDb";
+import { warmupSecureStorage } from "../services/secureStorage";
 import { COLORS } from "../theme/colors";
 
 type Props = NativeStackScreenProps<RootStackParamList, "Intro">;
@@ -14,6 +16,10 @@ const ROTATING_WORDS = ["48", "events!", "tasks!", "bills!"] as const;
 export function IntroScreen({ navigation }: Props): React.JSX.Element {
   const screenFade = useRef(new Animated.Value(1)).current;
   const exitingRef = useRef(false);
+
+  useEffect(() => {
+    void Promise.all([warmupLocalDb(), warmupSecureStorage()]).catch(() => undefined);
+  }, []);
 
   const transitionToHome = useCallback(() => {
     if (exitingRef.current) {

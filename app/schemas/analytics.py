@@ -1,4 +1,4 @@
-from pydantic import BaseModel
+from pydantic import BaseModel, Field
 
 
 class HeatmapDay(BaseModel):
@@ -6,6 +6,7 @@ class HeatmapDay(BaseModel):
 
     date: str
     count: int
+    missed: int = 0
     level: int
 
 
@@ -15,15 +16,19 @@ class WeeklyBar(BaseModel):
     label: str
     date: str
     completed: int
+    missed: int = 0
 
 
 class AnalyticsResponse(BaseModel):
-    """1:1 analytics summary for the DropDate Progress dashboard."""
+    """1:1 analytics summary for the Before48 Progress dashboard."""
 
     done_today: int
     total_tasks_completed: int
     current_streak_days: int
     upcoming_events_count: int
     active_kill_switches_count: int
+    missed_this_week: int = 0
+    weekly_completion_rate: int = 100
+    missed_task_reasons: dict[str, str] = Field(default_factory=dict)
     heatmap: list[HeatmapDay]
     weekly_bars: list[WeeklyBar]

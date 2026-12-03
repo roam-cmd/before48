@@ -115,6 +115,7 @@ export interface HealthResponse {
 export interface HeatmapDay {
   date: string;
   count: number;
+  missed: number;
   level: number;
 }
 
@@ -122,6 +123,7 @@ export interface WeeklyBar {
   label: string;
   date: string;
   completed: number;
+  missed: number;
 }
 
 export interface AnalyticsResponse {
@@ -130,6 +132,9 @@ export interface AnalyticsResponse {
   current_streak_days: number;
   upcoming_events_count: number;
   active_kill_switches_count: number;
+  missed_this_week: number;
+  weekly_completion_rate: number;
+  missed_task_reasons: Record<string, string>;
   heatmap: HeatmapDay[];
   weekly_bars: WeeklyBar[];
 }

@@ -25,34 +25,60 @@ function normalizeOptionalSecret(value: string | null | undefined): string | nul
   return trimmed.length > 0 ? trimmed : null;
 }
 
+let cachedDeviceId: string | null = null;
+let cachedVisionKeys: StoredVisionKeys | null = null;
+let cachedTutorialCompleted: boolean | null = null;
+
+export async function warmupSecureStorage(): Promise<void> {
+  await Promise.all([
+    getOrCreateDeviceId(),
+    getVisionKeys(),
+    getTutorialCompleted(),
+  ]);
+}
+
 export async function getOrCreateDeviceId(): Promise<string> {
+  if (cachedDeviceId) {
+    return cachedDeviceId;
+  }
   const existing = await SecureStore.getItemAsync(DEVICE_ID_KEY);
   if (existing && existing.trim().length >= 8) {
-    return existing.trim();
+    cachedDeviceId = existing.trim();
+    return cachedDeviceId;
   }
   const generated = Crypto.randomUUID();
   await SecureStore.setItemAsync(DEVICE_ID_KEY, generated);
+  cachedDeviceId = generated;
   return generated;
 }
 
 export async function getVisionKeys(): Promise<StoredVisionKeys> {
+  if (cachedVisionKeys) {
+    return cachedVisionKeys;
+  }
   const [geminiKey, openaiKey, openrouterKey] = await Promise.all([
     SecureStore.getItemAsync(GEMINI_KEY),
     SecureStore.getItemAsync(OPENAI_KEY),
     SecureStore.getItemAsync(OPENROUTER_KEY),
   ]);
-  return {
+  cachedVisionKeys = {
     geminiKey: normalizeOptionalSecret(geminiKey),
     openaiKey: normalizeOptionalSecret(openaiKey),
     openrouterKey: normalizeOptionalSecret(openrouterKey),
   };
+  return cachedVisionKeys;
 }
 
 export async function saveVisionKeys(keys: StoredVisionKeys): Promise<void> {
+  const normalized: StoredVisionKeys = {
+    geminiKey: normalizeOptionalSecret(keys.geminiKey),
+    openaiKey: normalizeOptionalSecret(keys.openaiKey),
+    openrouterKey: normalizeOptionalSecret(keys.openrouterKey),
+  };
   const pairs: [string, string | null][] = [
-    [GEMINI_KEY, normalizeOptionalSecret(keys.geminiKey)],
-    [OPENAI_KEY, normalizeOptionalSecret(keys.openaiKey)],
-    [OPENROUTER_KEY, normalizeOptionalSecret(keys.openrouterKey)],
+    [GEMINI_KEY, normalized.geminiKey],
+    [OPENAI_KEY, normalized.openaiKey],
+    [OPENROUTER_KEY, normalized.openrouterKey],
   ];
 
   await Promise.all(
@@ -62,6 +88,7 @@ export async function saveVisionKeys(keys: StoredVisionKeys): Promise<void> {
         : SecureStore.setItemAsync(storeKey, value),
     ),
   );
+  cachedVisionKeys = normalized;
 }
 
 export async function hasAnyVisionKey(): Promise<boolean> {
@@ -129,11 +156,16 @@ export async function setScheduledNotificationId(
 }
 
 export async function getTutorialCompleted(): Promise<boolean> {
+  if (cachedTutorialCompleted !== null) {
+    return cachedTutorialCompleted;
+  }
   const val = await SecureStore.getItemAsync(TUTORIAL_COMPLETED_KEY);
-  return val === "true";
+  cachedTutorialCompleted = val === "true";
+  return cachedTutorialCompleted;
 }
 
 export async function setTutorialCompleted(completed: boolean): Promise<void> {
+  cachedTutorialCompleted = completed;
   if (completed) {
     await SecureStore.setItemAsync(TUTORIAL_COMPLETED_KEY, "true");
   } else {

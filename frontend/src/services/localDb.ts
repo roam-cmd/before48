@@ -43,7 +43,24 @@ interface CompletionRow {
   completed_date: string;
 }
 
+interface AnalyticsItemRow {
+  id: string;
+  item_type: string;
+  event_start: string | null;
+  is_canceled: number;
+  is_completed: number;
+  repeat_frequency: string;
+  repeat_interval: number;
+  repeat_until: string | null;
+  created_at: string;
+}
+
 let dbPromise: Promise<SQLite.SQLiteDatabase> | null = null;
+let lastResetSyncDateYmd: string | null = null;
+
+export async function warmupLocalDb(): Promise<void> {
+  await getDb();
+}
 
 async function getDb(): Promise<SQLite.SQLiteDatabase> {
   if (!dbPromise) {
@@ -82,6 +99,8 @@ async function getDb(): Promise<SQLite.SQLiteDatabase> {
         );
         CREATE INDEX IF NOT EXISTS idx_completions_date ON task_completions(completed_date);
         CREATE INDEX IF NOT EXISTS idx_completions_item ON task_completions(item_id);
+        CREATE INDEX IF NOT EXISTS idx_items_created_at ON captured_items(created_at DESC);
+        CREATE INDEX IF NOT EXISTS idx_items_type ON captured_items(item_type);
       `);
       return db;
     })();
@@ -204,6 +223,9 @@ async function syncRecurringTaskResets(
   }
 
   const todayYmd = toLocalDateKey(new Date());
+  if (lastResetSyncDateYmd === todayYmd) {
+    return items;
+  }
   const compRows = await db.getAllAsync<CompletionRow>(
     "SELECT item_id, completed_date FROM task_completions",
   );
@@ -237,6 +259,7 @@ async function syncRecurringTaskResets(
     }
   }
 
+  lastResetSyncDateYmd = todayYmd;
   if (resetIds.size === 0) {
     return items;
   }
@@ -549,26 +572,57 @@ function heatLevel(count: number): number {
 
 const WEEKDAY_LABELS = ["Sun", "Mon", "Tue", "Wed", "Thu", "Fri", "Sat"] as const;
 
+function toLocalMidnight(iso: string | null): Date | null {
+  if (!iso) {
+    return null;
+  }
+  const parsed = new Date(iso);
+  if (Number.isNaN(parsed.getTime())) {
+    return null;
+  }
+  return new Date(parsed.getFullYear(), parsed.getMonth(), parsed.getDate());
+}
+
+function diffCalendarDays(a: Date, b: Date): number {
+  return Math.round((a.getTime() - b.getTime()) / 86400000);
+}
+
 export async function dbGetAnalytics(): Promise<AnalyticsResponse> {
   const db = await getDb();
   const [itemRows, compRows] = await Promise.all([
-    db.getAllAsync<ItemRow>("SELECT * FROM captured_items"),
+    db.getAllAsync<AnalyticsItemRow>(
+      `SELECT id, item_type, event_start, is_canceled, is_completed,
+              repeat_frequency, repeat_interval, repeat_until, created_at
+       FROM captured_items`,
+    ),
     db.getAllAsync<CompletionRow>("SELECT item_id, completed_date FROM task_completions"),
   ]);
 
-  const items = itemRows.map(rowToItemResponse);
   const countsByDate = new Map<string, number>();
+  const completionKeySet = new Set<string>();
+  const completionDatesByItem = new Map<string, Set<string>>();
   for (const row of compRows) {
     countsByDate.set(row.completed_date, (countsByDate.get(row.completed_date) ?? 0) + 1);
+    completionKeySet.add(`${row.item_id}|${row.completed_date}`);
+    let set = completionDatesByItem.get(row.item_id);
+    if (!set) {
+      set = new Set<string>();
+      completionDatesByItem.set(row.item_id, set);
+    }
+    set.add(row.completed_date);
   }
 
   const now = new Date();
-  const todayYmd = toLocalDateKey(now);
+  const todayMidnight = new Date(now.getFullYear(), now.getMonth(), now.getDate());
+  const todayYmd = toLocalDateKey(todayMidnight);
+  const yesterdayMidnight = new Date(todayMidnight);
+  yesterdayMidnight.setDate(todayMidnight.getDate() - 1);
+  const yesterdayYmd = toLocalDateKey(yesterdayMidnight);
   const doneToday = countsByDate.get(todayYmd) ?? 0;
 
   // Current streak (consecutive days ending today or yesterday with >= 1 completion)
   let streak = 0;
-  const cursor = new Date(now.getFullYear(), now.getMonth(), now.getDate());
+  const cursor = new Date(todayMidnight);
   if ((countsByDate.get(toLocalDateKey(cursor)) ?? 0) === 0) {
     cursor.setDate(cursor.getDate() - 1);
   }
@@ -577,14 +631,141 @@ export async function dbGetAnalytics(): Promise<AnalyticsResponse> {
     cursor.setDate(cursor.getDate() - 1);
   }
 
-  // 84-day (12-week) Mon–Sun aligned heatmap ending on the Sunday of this week
-  const todayMidnight = new Date(now.getFullYear(), now.getMonth(), now.getDate());
-  const jsDay = todayMidnight.getDay(); // 0=Sun..6=Sat
+  // 84-day (12-week) Mon–Sun aligned window ending on Sunday of this week
+  const jsDay = todayMidnight.getDay();
   const daysUntilSunday = jsDay === 0 ? 0 : 7 - jsDay;
   const endSunday = new Date(todayMidnight);
   endSunday.setDate(todayMidnight.getDate() + daysUntilSunday);
   const startMonday = new Date(endSunday);
   startMonday.setDate(endSunday.getDate() - 83);
+
+  const missedByDate = new Map<string, number>();
+  const missedTaskReasons: Record<string, string> = {};
+
+  const nowMs = now.getTime();
+  let upcomingEventsCount = 0;
+  let activeKillSwitchesCount = 0;
+
+  for (const item of itemRows) {
+    if (item.item_type === "event" && item.event_start) {
+      const startMs = new Date(item.event_start).getTime();
+      if (!Number.isNaN(startMs) && startMs >= nowMs) {
+        upcomingEventsCount += 1;
+      }
+      continue;
+    }
+    if (item.item_type === "kill_switch") {
+      if (item.is_canceled === 0) {
+        activeKillSwitchesCount += 1;
+      }
+      continue;
+    }
+    if (item.item_type !== "task") {
+      continue;
+    }
+
+    const freq = item.repeat_frequency as RepeatFrequency;
+    const interval = Math.max(1, item.repeat_interval || 1);
+    const startDay = toLocalMidnight(item.event_start);
+    const createdDay = toLocalMidnight(item.created_at) ?? todayMidnight;
+    const untilDay = toLocalMidnight(item.repeat_until);
+    const itemComps = completionDatesByItem.get(item.id);
+
+    // Recurring habits start tracking on max(event_start, created_at) so brand-new habits
+    // don't retroactively mark past weeks as missed.
+    const trackStart =
+      freq === "none"
+        ? startDay ?? createdDay
+        : startDay && startDay.getTime() > createdDay.getTime()
+          ? startDay
+          : createdDay;
+
+    // Active missed status for the Tasks timeline "Broken Chain / Missed" section
+    if (item.is_completed === 0) {
+      if (freq === "none" && startDay && startDay.getTime() < todayMidnight.getTime()) {
+        const daysAgo = diffCalendarDays(todayMidnight, startDay);
+        missedTaskReasons[item.id] =
+          daysAgo === 1 ? "Missed yesterday" : `Overdue · ${daysAgo}d`;
+      } else if (freq === "daily" && trackStart.getTime() < todayMidnight.getTime()) {
+        const diffY = diffCalendarDays(yesterdayMidnight, trackStart);
+        if (diffY >= 0 && diffY % interval === 0 && !completionKeySet.has(`${item.id}|${yesterdayYmd}`)) {
+          missedTaskReasons[item.id] = "Missed yesterday";
+        }
+      } else if (freq === "weekly" && diffCalendarDays(todayMidnight, trackStart) >= 7 * interval) {
+        let completedInLastCycle = false;
+        if (itemComps) {
+          for (let back = 1; back <= 7 * interval; back += 1) {
+            const probe = new Date(todayMidnight);
+            probe.setDate(todayMidnight.getDate() - back);
+            if (itemComps.has(toLocalDateKey(probe))) {
+              completedInLastCycle = true;
+              break;
+            }
+          }
+        }
+        if (!completedInLastCycle) {
+          missedTaskReasons[item.id] = "Missed last week";
+        }
+      }
+    }
+
+    // Populate historical missed counts per strictly past day in the 84-day window
+    for (let i = 0; i < 84; i += 1) {
+      const d = new Date(startMonday);
+      d.setDate(startMonday.getDate() + i);
+      if (d.getTime() >= todayMidnight.getTime()) {
+        break;
+      }
+      if (d.getTime() < trackStart.getTime()) {
+        continue;
+      }
+      if (untilDay && d.getTime() > untilDay.getTime()) {
+        continue;
+      }
+      const key = toLocalDateKey(d);
+      if (completionKeySet.has(`${item.id}|${key}`)) {
+        continue;
+      }
+
+      let wasDue = false;
+      if (freq === "none") {
+        wasDue = item.is_completed === 0 && d.getTime() === trackStart.getTime();
+      } else if (freq === "daily") {
+        wasDue = diffCalendarDays(d, trackStart) % interval === 0;
+      } else if (freq === "weekly") {
+        const delta = diffCalendarDays(d, trackStart);
+        if (delta % (7 * interval) === 0) {
+          let doneInWeek = false;
+          if (itemComps) {
+            for (let b = 0; b < 7; b += 1) {
+              const p = new Date(d);
+              p.setDate(d.getDate() - b);
+              if (itemComps.has(toLocalDateKey(p))) {
+                doneInWeek = true;
+                break;
+              }
+            }
+          }
+          wasDue = !doneInWeek;
+        }
+      } else if (freq === "monthly") {
+        const monthDiff =
+          (d.getFullYear() - trackStart.getFullYear()) * 12 +
+          (d.getMonth() - trackStart.getMonth());
+        wasDue = monthDiff % interval === 0 && d.getDate() === trackStart.getDate();
+      } else if (freq === "yearly") {
+        const yearDiff = d.getFullYear() - trackStart.getFullYear();
+        wasDue =
+          yearDiff % interval === 0 &&
+          d.getMonth() === trackStart.getMonth() &&
+          d.getDate() === trackStart.getDate();
+      }
+
+      if (wasDue) {
+        missedByDate.set(key, (missedByDate.get(key) ?? 0) + 1);
+      }
+    }
+  }
 
   const heatmap: HeatmapDay[] = [];
   for (let i = 0; i < 84; i += 1) {
@@ -592,35 +773,32 @@ export async function dbGetAnalytics(): Promise<AnalyticsResponse> {
     d.setDate(startMonday.getDate() + i);
     const key = toLocalDateKey(d);
     const count = countsByDate.get(key) ?? 0;
-    heatmap.push({ date: key, count, level: heatLevel(count) });
+    const missed = missedByDate.get(key) ?? 0;
+    heatmap.push({ date: key, count, missed, level: heatLevel(count) });
   }
 
-  // Last 7 days bar chart
+  // Last 7 days bar chart (Done vs. Missed)
   const weeklyBars: WeeklyBar[] = [];
+  let done7 = 0;
+  let missed7 = 0;
   for (let offset = 6; offset >= 0; offset -= 1) {
     const d = new Date(todayMidnight);
     d.setDate(todayMidnight.getDate() - offset);
     const key = toLocalDateKey(d);
+    const completed = countsByDate.get(key) ?? 0;
+    const missed = missedByDate.get(key) ?? 0;
+    done7 += completed;
+    missed7 += missed;
     weeklyBars.push({
       label: WEEKDAY_LABELS[d.getDay()],
       date: key,
-      completed: countsByDate.get(key) ?? 0,
+      completed,
+      missed,
     });
   }
 
-  const nowMs = now.getTime();
-  let upcomingEventsCount = 0;
-  let activeKillSwitchesCount = 0;
-  for (const item of items) {
-    if (item.item_type === "event" && item.event_start) {
-      const startMs = new Date(item.event_start).getTime();
-      if (!Number.isNaN(startMs) && startMs >= nowMs) {
-        upcomingEventsCount += 1;
-      }
-    } else if (item.item_type === "kill_switch" && !item.is_canceled) {
-      activeKillSwitchesCount += 1;
-    }
-  }
+  const weeklyCompletionRate =
+    done7 + missed7 > 0 ? Math.round((done7 / (done7 + missed7)) * 100) : 100;
 
   return {
     done_today: doneToday,
@@ -628,6 +806,9 @@ export async function dbGetAnalytics(): Promise<AnalyticsResponse> {
     current_streak_days: streak,
     upcoming_events_count: upcomingEventsCount,
     active_kill_switches_count: activeKillSwitchesCount,
+    missed_this_week: missed7,
+    weekly_completion_rate: weeklyCompletionRate,
+    missed_task_reasons: missedTaskReasons,
     heatmap,
     weekly_bars: weeklyBars,
   };

@@ -188,6 +188,7 @@ function parseHeatmapDay(raw: unknown): HeatmapDay {
   return {
     date: expectString(raw, "date"),
     count: expectNumber(raw, "count"),
+    missed: typeof raw.missed === "number" ? raw.missed : 0,
     level: expectNumber(raw, "level"),
   };
 }
@@ -200,6 +201,7 @@ function parseWeeklyBar(raw: unknown): WeeklyBar {
     label: expectString(raw, "label"),
     date: expectString(raw, "date"),
     completed: expectNumber(raw, "completed"),
+    missed: typeof raw.missed === "number" ? raw.missed : 0,
   };
 }
 
@@ -207,12 +209,24 @@ export function parseAnalyticsResponse(raw: unknown): AnalyticsResponse {
   if (!isRecord(raw) || !Array.isArray(raw.heatmap) || !Array.isArray(raw.weekly_bars)) {
     throw new ContractValidationError("Expected AnalyticsResponse object.");
   }
+  const reasons: Record<string, string> = {};
+  if (isRecord(raw.missed_task_reasons)) {
+    for (const [k, v] of Object.entries(raw.missed_task_reasons)) {
+      if (typeof v === "string") {
+        reasons[k] = v;
+      }
+    }
+  }
   return {
     done_today: expectNumber(raw, "done_today"),
     total_tasks_completed: expectNumber(raw, "total_tasks_completed"),
     current_streak_days: expectNumber(raw, "current_streak_days"),
     upcoming_events_count: expectNumber(raw, "upcoming_events_count"),
     active_kill_switches_count: expectNumber(raw, "active_kill_switches_count"),
+    missed_this_week: typeof raw.missed_this_week === "number" ? raw.missed_this_week : 0,
+    weekly_completion_rate:
+      typeof raw.weekly_completion_rate === "number" ? raw.weekly_completion_rate : 100,
+    missed_task_reasons: reasons,
     heatmap: raw.heatmap.map((d) => parseHeatmapDay(d)),
     weekly_bars: raw.weekly_bars.map((b) => parseWeeklyBar(b)),
   };

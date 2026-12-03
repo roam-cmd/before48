@@ -24,7 +24,7 @@ const NAV_ITEMS: {
   { key: "calendar", label: "Calendar", icon: "calendar-outline", activeIcon: "calendar" },
 ];
 
-export function BottomNavBar({
+function BottomNavBarComponent({
   activeTab,
   onSelectTab,
 }: BottomNavBarProps): React.JSX.Element {
@@ -52,6 +52,8 @@ export function BottomNavBar({
     </View>
   );
 }
+
+export const BottomNavBar = React.memo(BottomNavBarComponent);
 
 const styles = StyleSheet.create({
   dockWrap: {

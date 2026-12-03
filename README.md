@@ -17,10 +17,6 @@
   </a>
 </p>
 
-<p align="center">
-  <img src="docs/demo.gif" width="280" alt="Before48: Scheduler 10-second app walkthrough" />
-</p>
-
 ---
 
 ## Why I Built This

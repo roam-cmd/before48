@@ -51,21 +51,18 @@ class RetryableProviderError extends Error {
   }
 }
 
-const GEMINI_MODELS = ["gemini-2.5-flash", "gemini-2.5-flash-lite", "gemini-2.0-flash"];
+const GEMINI_MODELS = ["gemini-3.5-flash-lite", "gemini-3.6-flash", "gemini-3.8-flash"];
 const OPENAI_MODEL = "gpt-4o-mini";
 const OPENROUTER_MODEL = "anthropic/claude-3.5-sonnet";
-const REQUEST_TIMEOUT_MS = 45000;
+const REQUEST_TIMEOUT_MS = 18000;
+
+let preferredGeminiModel: string | null = null;
 
 const SYSTEM_PROMPT = [
-  'You are Before48, a screenshot extraction engine. Extract EVERY distinct item visible in the screenshot and return ONLY valid JSON matching {"items": [...]}.',
-  "- If the image shows a single event, trial, or task, return a 1-element 'items' array.",
-  "- If the image shows MULTIPLE items (e.g. a checklist/to-do list with checkboxes, a class timetable, or a multi-event flyer), return EACH distinct item as its own object in 'items'. NEVER merge multiple checklist items into one item's notes.",
-  "Classify each item into one of three types:",
-  "1) 'event': concerts, meetups, flights, bookings, appointments, classes, deadlines, or calendar invites. Set title, is_all_day, event_start (ISO-8601 with timezone offset), optional event_end, optional venue, optional notes. Set charge_date and cancel_url to null.",
-  "2) 'kill_switch': free trials, subscriptions, or upcoming auto-renewals. Set title to the service name, charge_date (ISO-8601 with timezone offset), is_all_day=true if only a date is shown, and cancel_url if known (otherwise null). Set event_start, event_end, venue to null.",
-  "3) 'task': action items, checklists, checkbox lists, homework, habits, chores, or to-dos. Set title, event_start (ISO-8601 with timezone offset; if no date shown, use today in caller's timezone), optional event_end if a time range is shown, is_all_day=true if no clock time is shown, optional notes. Set venue, charge_date, cancel_url to null.",
-  "4) Recurrence: if an item indicates a recurring schedule or habit (e.g. '1 concept/day', 'each day', 'daily', 'every 2 weeks', 'billed monthly', 'annual renewal'), set repeat_frequency ('daily'|'weekly'|'monthly'|'yearly'), repeat_interval (integer >= 1), and optional repeat_until (ISO-8601). Otherwise repeat_frequency='none', repeat_interval=1, repeat_until=null.",
-  "Always resolve relative dates like 'tomorrow' or 'this Friday' using the caller's local datetime and timezone.",
+  'Extract every distinct item from the image as JSON: {"items":[...]}. Never merge multiple checklist items or events into one note.',
+  "Types: 'event' (title, is_all_day, event_start ISO-8601+offset, optional event_end/venue/notes), 'kill_switch' (trial/renewal: title, charge_date ISO-8601+offset, is_all_day, optional cancel_url), 'task' (checklists/to-dos/habits: title, event_start=due or today ISO-8601+offset, optional event_end/notes, is_all_day=true if no time).",
+  "Recurrence: infer repeat_frequency ('none'|'daily'|'weekly'|'monthly'|'yearly'), repeat_interval>=1, repeat_until from phrases like 'daily', '1/day', 'each day', 'every 2 weeks', 'monthly'.",
+  "Resolve relative dates using the caller's local datetime and timezone.",
 ].join("\n");
 
 const ITEM_JSON_SCHEMA = {
@@ -299,7 +296,15 @@ async function fetchJsonWithTimeout(
       isRecord(parsed) && isRecord(parsed.error) && typeof parsed.error.message === "string"
         ? parsed.error.message.slice(0, 180)
         : `HTTP ${response.status}`;
-    throw new RetryableProviderError(provider, response.status, errMsg);
+    const retryAfterHeader = response.headers.get("retry-after");
+    let retryAt: string | null = null;
+    if (retryAfterHeader) {
+      const secs = Number.parseFloat(retryAfterHeader);
+      if (!Number.isNaN(secs) && secs > 0) {
+        retryAt = new Date(Date.now() + secs * 1000).toISOString();
+      }
+    }
+    throw new RetryableProviderError(provider, response.status, errMsg, retryAt);
   }
 
   if (!response.ok) {
@@ -307,6 +312,15 @@ async function fetchJsonWithTimeout(
       isRecord(parsed) && isRecord(parsed.error) && typeof parsed.error.message === "string"
         ? parsed.error.message.slice(0, 180)
         : `HTTP ${response.status}`;
+    const lowerErr = errMsg.toLowerCase();
+    if (
+      response.status === 404 ||
+      lowerErr.includes("no longer available") ||
+      lowerErr.includes("is not found") ||
+      lowerErr.includes("deprecated")
+    ) {
+      throw new RetryableProviderError(provider, response.status, errMsg);
+    }
     throw new LocalVisionError(response.status, "VISION_REJECTED", `${provider}: ${errMsg}`);
   }
 
@@ -324,13 +338,20 @@ async function callGemini(
   fallbackIso: string,
 ): Promise<ExtractedItemPreview[]> {
   let lastRetryable: RetryableProviderError | null = null;
-  for (const modelName of GEMINI_MODELS) {
+  const orderedModels = preferredGeminiModel
+    ? [preferredGeminiModel, ...GEMINI_MODELS.filter((m) => m !== preferredGeminiModel)]
+    : GEMINI_MODELS;
+
+  for (const modelName of orderedModels) {
     const generationConfig: Record<string, unknown> = {
       temperature: 0.1,
+      mediaResolution: "MEDIA_RESOLUTION_MEDIUM",
       responseMimeType: "application/json",
       responseSchema: GEMINI_BATCH_SCHEMA,
     };
-    if (modelName.startsWith("gemini-2.5")) {
+    if (modelName.startsWith("gemini-3")) {
+      generationConfig.thinkingConfig = { thinkingLevel: "LOW" };
+    } else if (modelName.startsWith("gemini-2.5")) {
       generationConfig.thinkingConfig = { thinkingBudget: 0 };
     }
     const url = `https://generativelanguage.googleapis.com/v1beta/models/${modelName}:generateContent`;
@@ -368,9 +389,13 @@ async function callGemini(
       if (typeof text !== "string") {
         throw new Error("Gemini response text is not a string.");
       }
+      preferredGeminiModel = modelName;
       return parseExtractedItems(text, fallbackIso);
     } catch (err) {
       if (err instanceof RetryableProviderError) {
+        if (preferredGeminiModel === modelName) {
+          preferredGeminiModel = null;
+        }
         lastRetryable = err;
         continue;
       }

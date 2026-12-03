@@ -279,3 +279,53 @@
 - Untracked `.agents` from the Git index (`git rm -r --cached .agents`) while keeping local `.agents/` rules intact.
 - Added MIT `LICENSE` at repo root.
 - Enhanced `README.md` with a **Download Android APK** Releases badge, **Why I Built This** story, **Architecture & Engineering Highlights**, and License link.
+
+---
+
+## 2026-12-03 — Tutorial Step 3 Cleanup, Removed Synthetic GIF & Security Audit
+
+### What Changed
+- Removed the two inline choice buttons (`Set Up API Keys Now` / `Continue with Manual Mode`) from Step 3 of `frontend/src/components/TutorialOverlay.tsx` (and cleaned up unused props/handlers in `HomeScreen.tsx`) so it cleanly spotlights the Key icon and keeps the existing explanation intact.
+- Deleted the synthetic `docs/demo.gif` and removed it from `README.md` so a genuine phone screen recording can be added once the `.apk` is installed.
+- Audited API key handling across `secureStorage.ts`, `localVisionService.ts`, and `app/core/security.py` — confirmed zero hardcoded secrets, zero `console.log()` calls, zero server-side key storage.
+
+### Verification
+- `cd frontend && npm run typecheck && npm run lint && npm test` — 0 errors, 17/17 Vitest tests passed
+
+---
+
+## 2026-12-03 — Gemini 3 Model Fix & Mobile Performance Optimizations
+
+### What Changed
+- **Fixed Deprecated Gemini Model Error (`frontend/src/services/localVisionService.ts`):**
+  - Updated `GEMINI_MODELS` from deprecated `gemini-2.5-flash` to `["gemini-3.8-flash", "gemini-3.6-flash", "gemini-3.5-flash-lite"]` with `thinkingConfig: { thinkingLevel: "LOW" }`.
+  - Added automatic model failover when a model returns `404` or `"no longer available"` / `"deprecated"`, plus `Retry-After` extraction on `429`.
+- **Performance Optimizations:**
+  - **Android Keystore In-Memory Cache (`secureStorage.ts`):** Cached `deviceId`, `visionKeys`, and `tutorialCompleted` in memory after first read (synced on every write) to eliminate repeated Keystore decryption stalls on screen focus.
+  - **Launch Pre-Warming (`IntroScreen.tsx`, `localDb.ts`):** Pre-warms SQLite + SecureStore cache during the intro animation so `HomeScreen` opens immediately.
+  - **SQLite Indexes & Query Pruning (`localDb.ts`):** Added indexes on `created_at DESC` and `item_type`, guarded recurring-task reset sync to once per calendar day, and projected only needed columns in `dbGetAnalytics`.
+  - **Zero-Flicker Focus & Optimistic Updates (`HomeScreen.tsx`):** Suppressed full-screen loading spinner on return focuses (`hasLoadedOnceRef`), made swipe-to-complete and cancel toggle optimistic (0ms perceived latency), lowered `ImagePicker` quality to `0.65` for 2–3× faster AI uploads, and memoized `AnalyticsView`, `ItemCard`, and `BottomNavBar` with `React.memo`.
+
+### Verification
+- `cd frontend && npm run typecheck && npm run lint && npm test` — 0 errors, 17/17 Vitest tests passed
+- `cd frontend && npx expo export --platform android` — bundled cleanly (1538 modules)
+
+---
+
+## 2026-12-03 — Faster AI Extraction & Missed Tasks (Broken Chain Rail + Done vs. Missed Analytics)
+
+### What Changed
+- **AI Extraction Speedups (`frontend/src/services/localVisionService.ts`):**
+  - Prioritized `gemini-3.5-flash-lite` first (followed by `gemini-3.6-flash`, `gemini-3.8-flash`) with in-memory `preferredGeminiModel` caching.
+  - Added `mediaResolution: "MEDIA_RESOLUTION_MEDIUM"` to Gemini `generationConfig`, trimmed per-model timeout to `18s`, and tightened `SYSTEM_PROMPT`.
+- **Missed Tasks Engine (`localDb.ts`, `types/api.ts`, `validators.ts`, `app/schemas/analytics.py`):**
+  - Computed per-day missed scheduled tasks across the 84-day heatmap and 7-day bar chart (`missed`), weekly completion rate (`weekly_completion_rate`), `missed_this_week`, and active `missed_task_reasons` (`Missed yesterday`, `Overdue · Nd`, `Missed last week`).
+- **Broken-Chain Missed Timeline (`TaskTimelineView.tsx`, `HomeScreen.tsx`):**
+  - Added a top **Missed · Broken Chain** section featuring dashed coral vertical rails, hollow `!` alert nodes, broken dash connectors, and per-task missed-reason tags; swiping left repairs the chain into `Done`.
+- **Done vs. Missed Analytics (`AnalyticsView.tsx`):**
+  - Added coral missed-day dot markers & tooltip counts on the 12-week heatmap, weekly completion rate under Streak and on the Last 7 Days header pill, and upgraded the 7-day chart into a paired **Done vs. Missed** bar chart.
+
+### Verification
+- `uv run ruff check . && uv run pytest -v` — 0 errors, 24/24 tests passed
+- `cd frontend && npm run typecheck && npm run lint && npm test` — 0 errors, 17/17 Vitest tests passed
+- `cd frontend && npx expo export --platform android` — bundled cleanly (1538 modules)

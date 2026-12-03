@@ -59,7 +59,7 @@ function formatSubDate(iso: string | null): string {
   return parsed.toLocaleDateString(undefined, { weekday: "short", month: "short", day: "numeric" });
 }
 
-export function ItemCard({
+function ItemCardComponent({
   item,
   imageSource,
   showCategoryLabel = false,
@@ -216,6 +216,8 @@ export function ItemCard({
     </Pressable>
   );
 }
+
+export const ItemCard = React.memo(ItemCardComponent);
 
 const styles = StyleSheet.create({
   card: {

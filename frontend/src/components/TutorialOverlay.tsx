@@ -18,10 +18,8 @@ export interface SpotlightRect {
 
 interface TutorialOverlayProps {
   visible: boolean;
-  hasKeys: boolean;
   targetRect: SpotlightRect | null;
   onStepChange: (tab: ActiveTab, spotlight: SpotlightKey) => void;
-  onOpenApiKeys: () => void;
   onComplete: () => void;
 }
 
@@ -35,7 +33,6 @@ interface TutorialStep {
   tip?: string;
   focusTab: ActiveTab;
   spotlight: SpotlightKey;
-  isApiKeyStep?: boolean;
 }
 
 const TUTORIAL_STEPS: TutorialStep[] = [
@@ -69,7 +66,6 @@ const TUTORIAL_STEPS: TutorialStep[] = [
     tip: "BYOK control: Keys stay in Android Keystore and are sent per-request only when you use Camera or Upload.",
     focusTab: "analytics",
     spotlight: "keyBtn",
-    isApiKeyStep: true,
   },
   {
     key: "search",
@@ -107,10 +103,8 @@ const TUTORIAL_STEPS: TutorialStep[] = [
 
 export function TutorialOverlay({
   visible,
-  hasKeys,
   targetRect,
   onStepChange,
-  onOpenApiKeys,
   onComplete,
 }: TutorialOverlayProps): React.JSX.Element {
   const { width, height } = useWindowDimensions();
@@ -248,23 +242,6 @@ export function TutorialOverlay({
               </View>
             ) : null}
 
-            {step.isApiKeyStep ? (
-              <View style={styles.choiceCol}>
-                <Pressable style={styles.choicePrimaryBtn} onPress={onOpenApiKeys}>
-                  <Ionicons name="key-outline" size={16} color={COLORS.white} />
-                  <Text style={styles.choicePrimaryText}>
-                    {hasKeys ? "Review API Keys" : "Set Up API Keys Now"}
-                  </Text>
-                </Pressable>
-                <Pressable style={styles.choiceSecondaryBtn} onPress={handleNext}>
-                  <Ionicons name="create-outline" size={16} color={COLORS.accent} />
-                  <Text style={styles.choiceSecondaryText}>
-                    Continue with Manual Mode
-                  </Text>
-                </Pressable>
-              </View>
-            ) : null}
-
             <View style={styles.footerRow}>
               <View style={styles.dotsRow}>
                 {TUTORIAL_STEPS.map((item, idx) => (
@@ -390,40 +367,6 @@ const styles = StyleSheet.create({
     fontSize: 11.5,
     lineHeight: 16,
     fontWeight: "600",
-  },
-  choiceCol: {
-    gap: 7,
-    marginTop: 2,
-  },
-  choicePrimaryBtn: {
-    flexDirection: "row",
-    alignItems: "center",
-    justifyContent: "center",
-    gap: 7,
-    backgroundColor: COLORS.primary,
-    paddingVertical: 10,
-    borderRadius: 12,
-  },
-  choicePrimaryText: {
-    color: COLORS.white,
-    fontSize: 13,
-    fontWeight: "800",
-  },
-  choiceSecondaryBtn: {
-    flexDirection: "row",
-    alignItems: "center",
-    justifyContent: "center",
-    gap: 7,
-    backgroundColor: COLORS.surfaceDeep,
-    borderWidth: 1,
-    borderColor: COLORS.border,
-    paddingVertical: 9,
-    borderRadius: 12,
-  },
-  choiceSecondaryText: {
-    color: COLORS.textPrimary,
-    fontSize: 13,
-    fontWeight: "700",
   },
   footerRow: {
     flexDirection: "row",

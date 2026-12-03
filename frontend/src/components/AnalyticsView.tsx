@@ -1,7 +1,7 @@
 import { Ionicons } from "@expo/vector-icons";
 import React, { useMemo, useState } from "react";
 import { Pressable, StyleSheet, Text, View } from "react-native";
-import Svg, { Line, Rect, Text as SvgText } from "react-native-svg";
+import Svg, { Circle, Line, Rect, Text as SvgText } from "react-native-svg";
 
 import { COLORS } from "../theme/colors";
 import type { AnalyticsResponse, HeatmapDay } from "../types/api";
@@ -25,7 +25,15 @@ const TOP_AXIS_H = 18;
 const WEEKS = 12;
 const DAYS_PER_WEEK = 7;
 
-export function AnalyticsView({ analytics }: AnalyticsViewProps): React.JSX.Element {
+function formatShortTooltipDate(ymd: string): string {
+  const parsed = new Date(`${ymd}T00:00:00`);
+  if (Number.isNaN(parsed.getTime())) {
+    return ymd;
+  }
+  return parsed.toLocaleDateString(undefined, { month: "short", day: "numeric" });
+}
+
+function AnalyticsViewComponent({ analytics }: AnalyticsViewProps): React.JSX.Element {
   const [selectedDay, setSelectedDay] = useState<HeatmapDay | null>(null);
 
   const monthLabels = useMemo(() => {
@@ -66,7 +74,7 @@ export function AnalyticsView({ analytics }: AnalyticsViewProps): React.JSX.Elem
 
   const maxWeekly = Math.max(
     1,
-    ...analytics.weekly_bars.map((b) => b.completed),
+    ...analytics.weekly_bars.map((b) => Math.max(b.completed, b.missed)),
   );
   const barChartW = 290;
   const barChartH = 112;
@@ -94,7 +102,7 @@ export function AnalyticsView({ analytics }: AnalyticsViewProps): React.JSX.Elem
             <Text style={styles.kpiLabel}>Streak</Text>
           </View>
           <Text style={styles.kpiValue}>{analytics.current_streak_days}d</Text>
-          <Text style={styles.kpiSub}>Active days</Text>
+          <Text style={styles.kpiSub}>{analytics.weekly_completion_rate}% this wk</Text>
         </View>
 
         <View style={styles.kpiCard}>
@@ -110,14 +118,15 @@ export function AnalyticsView({ analytics }: AnalyticsViewProps): React.JSX.Elem
       {/* Bklit-Styled 12-Week Activity Heatmap */}
       <View style={styles.chartCard}>
         <View style={styles.chartHeaderRow}>
-          <View>
+          <View style={styles.chartHeaderLeft}>
             <Text style={styles.chartTitle}>Activity Heatmap</Text>
             <Text style={styles.chartSubtitle}>12-week momentum across tasks &amp; events</Text>
           </View>
           {selectedDay ? (
             <Pressable style={styles.tooltipPill} onPress={() => setSelectedDay(null)}>
-              <Text style={styles.tooltipText}>
-                {selectedDay.date}: {selectedDay.count}
+              <Text style={styles.tooltipText} numberOfLines={1}>
+                {formatShortTooltipDate(selectedDay.date)} · {selectedDay.count} done
+                {selectedDay.missed > 0 ? ` · ${selectedDay.missed} missed` : ""}
               </Text>
             </Pressable>
           ) : null}
@@ -163,37 +172,66 @@ export function AnalyticsView({ analytics }: AnalyticsViewProps): React.JSX.Elem
               const fill = HEATMAP_COLORS[Math.min(4, Math.max(0, day.level))];
               const isSelected = selectedDay?.date === day.date;
               return (
-                <Rect
-                  key={day.date}
-                  x={x}
-                  y={y}
-                  width={CELL_SIZE}
-                  height={CELL_SIZE}
-                  rx={4}
-                  ry={4}
-                  fill={fill}
-                  stroke={isSelected ? COLORS.white : COLORS.border}
-                  strokeWidth={isSelected ? 1.5 : 0.6}
-                  onPress={() => setSelectedDay(day)}
-                />
+                <React.Fragment key={day.date}>
+                  <Rect
+                    x={x}
+                    y={y}
+                    width={CELL_SIZE}
+                    height={CELL_SIZE}
+                    rx={4}
+                    ry={4}
+                    fill={fill}
+                    stroke={isSelected ? COLORS.white : COLORS.border}
+                    strokeWidth={isSelected ? 1.5 : 0.6}
+                    onPress={() => setSelectedDay(day)}
+                  />
+                  {day.missed > 0 ? (
+                    <Circle
+                      cx={x + CELL_SIZE - 3.5}
+                      cy={y + 3.5}
+                      r={2.2}
+                      fill={COLORS.killSwitchRed}
+                    />
+                  ) : null}
+                </React.Fragment>
               );
             })}
           </Svg>
         </View>
 
         <View style={styles.heatmapLegend}>
-          <Text style={styles.legendText}>Less</Text>
-          {HEATMAP_COLORS.map((color) => (
-            <View key={color} style={[styles.legendSwatch, { backgroundColor: color }]} />
-          ))}
-          <Text style={styles.legendText}>More</Text>
+          <View style={styles.missedLegendItem}>
+            <View style={styles.missedLegendDot} />
+            <Text style={styles.legendText}>Missed</Text>
+          </View>
+          <View style={styles.scaleLegendRow}>
+            <Text style={styles.legendText}>Less</Text>
+            {HEATMAP_COLORS.map((color) => (
+              <View key={color} style={[styles.legendSwatch, { backgroundColor: color }]} />
+            ))}
+            <Text style={styles.legendText}>More</Text>
+          </View>
         </View>
       </View>
 
-      {/* Bklit-Styled 7-Day Progress Bar Chart */}
+      {/* Bklit-Styled 7-Day Done vs. Missed Bar Chart */}
       <View style={styles.chartCard}>
-        <Text style={styles.chartTitle}>Last 7 Days</Text>
-        <Text style={styles.chartSubtitle}>Daily completed tasks &amp; attended events</Text>
+        <View style={styles.chartHeaderRow}>
+          <View style={styles.chartHeaderLeft}>
+            <Text style={styles.chartTitle}>Last 7 Days</Text>
+            <Text style={styles.chartSubtitle}>Done vs. missed scheduled tasks</Text>
+          </View>
+          <View
+            style={[
+              styles.ratePill,
+              analytics.missed_this_week > 0 && styles.ratePillWarn,
+            ]}
+          >
+            <Text style={styles.ratePillText}>
+              {analytics.weekly_completion_rate}% · {analytics.missed_this_week} missed
+            </Text>
+          </View>
+        </View>
 
         <View style={styles.svgCenter}>
           <Svg width={barChartW} height={barChartH}>
@@ -214,20 +252,32 @@ export function AnalyticsView({ analytics }: AnalyticsViewProps): React.JSX.Elem
             })}
 
             {analytics.weekly_bars.map((bar, idx) => {
-              const barW = 22;
+              const doneW = 12;
+              const missedW = 10;
+              const gap = 3;
+              const groupW = doneW + gap + missedW;
               const cx = idx * barStep + barStep / 2;
-              const h = bar.completed > 0 ? Math.max(8, (bar.completed / maxWeekly) * usableBarH) : 4;
-              const y = barTopPad + (usableBarH - h);
+              const leftX = cx - groupW / 2;
+              const rightX = leftX + doneW + gap;
+
+              const doneH =
+                bar.completed > 0 ? Math.max(8, (bar.completed / maxWeekly) * usableBarH) : 4;
+              const doneY = barTopPad + (usableBarH - doneH);
+
+              const missedH =
+                bar.missed > 0 ? Math.max(8, (bar.missed / maxWeekly) * usableBarH) : 4;
+              const missedY = barTopPad + (usableBarH - missedH);
+
               const isToday = idx === analytics.weekly_bars.length - 1;
               return (
                 <React.Fragment key={bar.date}>
                   <Rect
-                    x={cx - barW / 2}
-                    y={y}
-                    width={barW}
-                    height={h}
-                    rx={6}
-                    ry={6}
+                    x={leftX}
+                    y={doneY}
+                    width={doneW}
+                    height={doneH}
+                    rx={4}
+                    ry={4}
                     fill={
                       bar.completed === 0
                         ? "#0B1F22"
@@ -236,16 +286,37 @@ export function AnalyticsView({ analytics }: AnalyticsViewProps): React.JSX.Elem
                           : COLORS.primary
                     }
                   />
+                  <Rect
+                    x={rightX}
+                    y={missedY}
+                    width={missedW}
+                    height={missedH}
+                    rx={4}
+                    ry={4}
+                    fill={bar.missed > 0 ? COLORS.killSwitchRed : "#10282C"}
+                  />
                   {bar.completed > 0 ? (
                     <SvgText
-                      x={cx}
-                      y={y - 4}
-                      fontSize={10}
+                      x={leftX + doneW / 2}
+                      y={doneY - 4}
+                      fontSize={9}
                       fill={COLORS.textPrimary}
                       fontWeight="700"
                       textAnchor="middle"
                     >
                       {bar.completed}
+                    </SvgText>
+                  ) : null}
+                  {bar.missed > 0 ? (
+                    <SvgText
+                      x={rightX + missedW / 2}
+                      y={missedY - 4}
+                      fontSize={9}
+                      fill="#FDA4AF"
+                      fontWeight="700"
+                      textAnchor="middle"
+                    >
+                      {bar.missed}
                     </SvgText>
                   ) : null}
                   <SvgText
@@ -263,10 +334,23 @@ export function AnalyticsView({ analytics }: AnalyticsViewProps): React.JSX.Elem
             })}
           </Svg>
         </View>
+
+        <View style={styles.barLegendRow}>
+          <View style={styles.missedLegendItem}>
+            <View style={[styles.legendSwatch, { backgroundColor: COLORS.primary }]} />
+            <Text style={styles.legendText}>Done</Text>
+          </View>
+          <View style={styles.missedLegendItem}>
+            <View style={[styles.legendSwatch, { backgroundColor: COLORS.killSwitchRed }]} />
+            <Text style={styles.legendText}>Missed</Text>
+          </View>
+        </View>
       </View>
     </View>
   );
 }
+
+export const AnalyticsView = React.memo(AnalyticsViewComponent);
 
 const styles = StyleSheet.create({
   container: {
@@ -328,6 +412,10 @@ const styles = StyleSheet.create({
     marginBottom: 10,
     gap: 8,
   },
+  chartHeaderLeft: {
+    flex: 1,
+    minWidth: 0,
+  },
   chartTitle: {
     color: COLORS.textPrimary,
     fontSize: 16,
@@ -340,6 +428,8 @@ const styles = StyleSheet.create({
     marginBottom: 8,
   },
   tooltipPill: {
+    flexShrink: 0,
+    maxWidth: "56%",
     backgroundColor: COLORS.bg,
     borderWidth: 1,
     borderColor: COLORS.accent,
@@ -359,9 +449,48 @@ const styles = StyleSheet.create({
   heatmapLegend: {
     flexDirection: "row",
     alignItems: "center",
-    justifyContent: "flex-end",
-    gap: 5,
+    justifyContent: "space-between",
     marginTop: 8,
+  },
+  scaleLegendRow: {
+    flexDirection: "row",
+    alignItems: "center",
+    gap: 5,
+  },
+  missedLegendItem: {
+    flexDirection: "row",
+    alignItems: "center",
+    gap: 5,
+  },
+  missedLegendDot: {
+    width: 7,
+    height: 7,
+    borderRadius: 4,
+    backgroundColor: COLORS.killSwitchRed,
+  },
+  barLegendRow: {
+    flexDirection: "row",
+    alignItems: "center",
+    justifyContent: "flex-end",
+    gap: 14,
+    marginTop: 6,
+  },
+  ratePill: {
+    backgroundColor: COLORS.surfaceDeep,
+    borderWidth: 1,
+    borderColor: COLORS.primary,
+    borderRadius: 10,
+    paddingHorizontal: 9,
+    paddingVertical: 4,
+  },
+  ratePillWarn: {
+    borderColor: "#881337",
+    backgroundColor: "#2D121B",
+  },
+  ratePillText: {
+    color: COLORS.textPrimary,
+    fontSize: 11,
+    fontWeight: "700",
   },
   legendSwatch: {
     width: 11,
