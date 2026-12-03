@@ -1,5 +1,0 @@
-*.ts linguist-vendored
-*.tsx linguist-vendored
-*.mts linguist-vendored
-*.cts linguist-vendored
-frontend/** linguist-vendored
