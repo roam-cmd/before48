@@ -422,3 +422,16 @@
 
 ### Verification
 - `cd frontend && npm run typecheck && npm run lint && npm test` — 0 errors, 21/21 Vitest tests passed
+
+---
+
+## 2026-12-04 — Fix Tree-Branch Line Alignment for Connected Tasks & Events
+
+### What Changed
+- Fixed branch geometry in `frontend/src/components/TaskTimelineView.tsx`:
+  - Added continuous left trunk pass-through (`subBranchRow`) alongside nested Task → Task sub-branches so the main vertical rail never breaks between sibling tasks.
+  - Extended the first child's top stem (`railLineTopAttached`) so sub-tasks attach flush to the bottom of their parent card with zero floating gap.
+  - Aligned Event → Task child rails (`eventChildrenWrap`, `marginLeft: 15`) directly under the center of the Event icon circle (`x = 26px`).
+
+### Verification
+- `cd frontend && npm run typecheck && npm run lint && npm test` — 0 errors, 21/21 Vitest tests passed

@@ -200,6 +200,7 @@ function TaskTimelineViewComponent({
               <View
                 style={[
                   styles.railLineTop,
+                  branchedFromEvent && isFirst && styles.railLineTopAttached,
                   isFirst && !branchedFromEvent && styles.railHidden,
                 ]}
               />
@@ -226,10 +227,10 @@ function TaskTimelineViewComponent({
 
             {isMissed ? (
               <View
-                style={[styles.dashedRailBottom, isLast && subTasks.length === 0 && styles.dashedRailHidden]}
+                style={[styles.dashedRailBottom, isLast && styles.dashedRailHidden]}
               />
             ) : (
-              <View style={[styles.railLineBottom, isLast && subTasks.length === 0 && styles.railHidden]} />
+              <View style={[styles.railLineBottom, isLast && styles.railHidden]} />
             )}
           </View>
 
@@ -273,10 +274,26 @@ function TaskTimelineViewComponent({
         </View>
 
         {subTasks.length > 0 ? (
-          <View style={styles.subTasksWrap}>
-            {subTasks.map((child, cIdx) =>
-              renderNodeRow(child, cIdx === 0, cIdx === subTasks.length - 1, true, undefined, depth + 1),
-            )}
+          <View style={styles.subBranchRow}>
+            <View style={styles.railCol}>
+              {!isLast ? (
+                <View
+                  style={isMissed ? styles.dashedRailBottom : styles.railLineBottom}
+                />
+              ) : null}
+            </View>
+            <View style={styles.subTasksWrap}>
+              {subTasks.map((child, cIdx) =>
+                renderNodeRow(
+                  child,
+                  cIdx === 0,
+                  cIdx === subTasks.length - 1,
+                  true,
+                  undefined,
+                  depth + 1,
+                ),
+              )}
+            </View>
           </View>
         ) : null}
       </View>
@@ -332,9 +349,11 @@ function TaskTimelineViewComponent({
                 </View>
               </Pressable>
 
-              {children.map((child, idx) =>
-                renderNodeRow(child, idx === 0, idx === children.length - 1, true),
-              )}
+              <View style={styles.eventChildrenWrap}>
+                {children.map((child, idx) =>
+                  renderNodeRow(child, idx === 0, idx === children.length - 1, true),
+                )}
+              </View>
             </View>
           ))}
         </View>
@@ -539,6 +558,10 @@ const styles = StyleSheet.create({
     height: 24,
     backgroundColor: COLORS.primary,
   },
+  railLineTopAttached: {
+    marginTop: -8,
+    height: 32,
+  },
   railLineBottom: {
     width: 2,
     flex: 1,
@@ -613,10 +636,19 @@ const styles = StyleSheet.create({
     flex: 1,
     paddingTop: 4,
   },
+  subBranchRow: {
+    flexDirection: "row",
+    alignItems: "stretch",
+  },
   subTasksWrap: {
-    marginLeft: 18,
+    flex: 1,
+    marginLeft: 14,
   },
   subTaskIndent: {
-    marginLeft: 2,
+    marginLeft: 0,
+  },
+  eventChildrenWrap: {
+    marginLeft: 15,
+    marginTop: -2,
   },
 });

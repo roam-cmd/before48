@@ -63,11 +63,11 @@
       "expo-sqlite"
     ],
     "extra": {
-      "releaseLabel": "v1.0.4",
+      "releaseLabel": "v1.0.5",
       "releaseNotes": [
-        "Fixed All-Day tasks being marked Overdue before midnight",
-        "Simplified Task Timing into a single 3-way choice: Any Time, Time Block, or Focus Timer",
-        "Removed overlapping Deadline & Repeat End Date fields on recurring tasks"
+        "Fixed broken vertical timeline lines when tasks have nested sub-tasks",
+        "Connected sub-task branches flush to their parent card with no floating gaps",
+        "Aligned Event-to-Task branch lines directly under the Event icon"
       ],
       "eas": {
         "projectId": "2b829575-2035-4233-b850-f51f75e23784"
