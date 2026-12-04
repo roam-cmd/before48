@@ -58,6 +58,7 @@ export function SettingsScreen({ navigation }: Props): React.JSX.Element {
   const [cloudSession, setCloudSession] = useState<CloudAuthSession | null>(null);
   const [authMode, setAuthMode] = useState<"login" | "register">("login");
   const [syncServerUrl, setSyncServerUrl] = useState<string>(() => getEnvApiBaseUrl());
+  const [showCustomServer, setShowCustomServer] = useState<boolean>(false);
   const [authEmail, setAuthEmail] = useState<string>("");
   const [authPassword, setAuthPassword] = useState<string>("");
   const [authConfirmPassword, setAuthConfirmPassword] = useState<string>("");
@@ -522,17 +523,6 @@ export function SettingsScreen({ navigation }: Props): React.JSX.Element {
                   </Text>
                 </Pressable>
               </View>
-              <Text style={styles.label}>Sync Server URL</Text>
-              <TextInput
-                style={styles.input}
-                value={syncServerUrl}
-                onChangeText={setSyncServerUrl}
-                placeholder="https://before48-api.onrender.com"
-                placeholderTextColor="#6F9488"
-                autoCapitalize="none"
-                autoCorrect={false}
-                keyboardType="url"
-              />
               <Text style={styles.label}>Email</Text>
               <TextInput
                 style={styles.input}
@@ -615,13 +605,38 @@ export function SettingsScreen({ navigation }: Props): React.JSX.Element {
                 </>
               ) : null}
               <Pressable
+                style={styles.advancedToggleBtn}
+                onPress={() => setShowCustomServer((prev) => !prev)}
+              >
+                <Text style={styles.advancedToggleText}>
+                  {showCustomServer
+                    ? "Hide Custom Sync Server ▲"
+                    : "Advanced: Custom Sync Server ▼"}
+                </Text>
+              </Pressable>
+              {showCustomServer ? (
+                <>
+                  <Text style={styles.label}>Sync Server URL (Self-Hosted)</Text>
+                  <TextInput
+                    style={styles.input}
+                    value={syncServerUrl}
+                    onChangeText={setSyncServerUrl}
+                    placeholder="https://before48-api.onrender.com"
+                    placeholderTextColor="#6F9488"
+                    autoCapitalize="none"
+                    autoCorrect={false}
+                    keyboardType="url"
+                  />
+                </>
+              ) : null}
+              <Pressable
                 style={[styles.enableBtn, authBusy && styles.btnDisabled]}
                 onPress={() => void handleCloudAuthSubmit()}
                 disabled={authBusy}
               >
                 <Text style={styles.enableBtnText}>
                   {authBusy
-                    ? "Connecting..."
+                    ? "Connecting... (waking server)"
                     : authMode === "register"
                       ? "Create Account & Sync"
                       : "Sign In & Sync"}
@@ -887,5 +902,14 @@ const styles = StyleSheet.create({
     fontSize: 12,
     fontWeight: "700",
     color: "#FCA5A5",
+  },
+  advancedToggleBtn: {
+    paddingVertical: 4,
+    alignSelf: "flex-start",
+  },
+  advancedToggleText: {
+    fontSize: 12,
+    fontWeight: "600",
+    color: "#7E9E93",
   },
 });

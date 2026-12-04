@@ -496,3 +496,16 @@
 ### Verification
 - `cd apps/api && uv run ruff check . && uv run pytest -v` — 0 errors, 28/28 passed
 - `cd apps/mobile && npm run typecheck && npm run lint && npm test` — 0 errors, 23/23 passed
+
+---
+
+## 2026-12-04 — Hosted Render Cloud Sync Default & OTA Prep (`v1.0.7`)
+
+### What Changed
+- Pointed `DEFAULT_API_BASE_URL` in `apps/mobile/src/services/secureStorage.ts` to the live Render + Neon backend (`https://before48-api.onrender.com`).
+- Tucked the `Sync Server URL` input behind a collapsible **Advanced: Custom Sync Server** toggle in `apps/mobile/src/screens/SettingsScreen.tsx` and added a cold-start hint while connecting.
+- Bumped `apps/mobile/app.json` `expo.extra.releaseLabel` to `v1.0.7` with user-facing release notes (keeping `expo.version: "1.0.0"` unchanged for JS-only OTA compatibility).
+
+### Verification
+- `cd apps/mobile && npm run typecheck && npm run lint && npm test` — 0 errors, 23/23 passed
+- `cd apps/mobile && npx expo export --platform android` — bundled cleanly (1544 modules)

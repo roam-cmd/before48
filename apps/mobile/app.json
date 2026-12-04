@@ -63,11 +63,11 @@
       "expo-sqlite"
     ],
     "extra": {
-      "releaseLabel": "v1.0.6",
+      "releaseLabel": "v1.0.7",
       "releaseNotes": [
-        "Focus Timer now persists across backgrounding and low-RAM restarts with a pinned notification in your drawer",
-        "Added optional Cloud Account & Multi-Device Sync in Settings (while keeping 100% offline local mode and on-device AI keys)",
-        "Pull-to-refresh automatically syncs your latest events, tasks, and streaks across signed-in devices"
+        "Cloud Sync now connects to the hosted Before48 cloud server out of the box (no server URL setup needed)",
+        "Added strong password requirements, live strength checklist, Show/Hide toggle, and Confirm Password when creating an account",
+        "Self-hosted Sync Server URL is still available under Advanced settings"
       ],
       "eas": {
         "projectId": "2b829575-2035-4233-b850-f51f75e23784"

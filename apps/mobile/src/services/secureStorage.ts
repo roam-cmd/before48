@@ -10,7 +10,7 @@ const NOTIFICATION_MAP_KEY = "dropdate_notification_ids";
 const TUTORIAL_COMPLETED_KEY = "dropdate_tutorial_completed";
 const ACK_MISSED_TASKS_KEY = "dropdate_ack_missed_tasks";
 
-const DEFAULT_API_BASE_URL = "http://10.0.2.2:8000";
+const DEFAULT_API_BASE_URL = "https://before48-api.onrender.com";
 
 export interface StoredVisionKeys {
   geminiKey: string | null;
