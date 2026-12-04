@@ -50,9 +50,20 @@ class CapturedItem(SQLModel, table=True):
         default=None, sa_column=Column(DateTime(timezone=True), nullable=True)
     )
     cancel_url: str | None = Field(default=None, max_length=1000)
+    alert_lead_hours: int = Field(
+        default=48,
+        sa_column=Column(Integer, nullable=False, server_default="48"),
+    )
     is_canceled: bool = Field(default=False)
     is_completed: bool = Field(default=False)
     linked_event_id: uuid.UUID | None = Field(default=None, index=True)
+    linked_task_id: uuid.UUID | None = Field(default=None, index=True)
+    deadline_at: datetime | None = Field(
+        default=None, sa_column=Column(DateTime(timezone=True), nullable=True)
+    )
+    time_limit_minutes: int | None = Field(
+        default=None, sa_column=Column(Integer, nullable=True)
+    )
 
     repeat_frequency: RepeatFrequency = Field(
         default=RepeatFrequency.NONE,

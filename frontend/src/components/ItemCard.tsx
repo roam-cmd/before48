@@ -22,6 +22,7 @@ interface ItemCardProps {
   onPressCard: () => void;
   onLongPress?: () => void;
   onPressThumb: () => void;
+  onStartTimer?: () => void;
   onExportIcs: () => void;
   onOpenCancelUrl: () => void;
   onToggleCanceled: (nextValue: boolean) => void;
@@ -76,6 +77,7 @@ function ItemCardComponent({
   onPressCard,
   onLongPress,
   onPressThumb,
+  onStartTimer,
   onExportIcs,
   onOpenCancelUrl,
   onToggleCanceled,
@@ -103,6 +105,19 @@ function ItemCardComponent({
   if (repeatLabel) {
     subtitleParts.push(repeatLabel);
   }
+
+  const deadlineInfo = (() => {
+    if (!isTask || !item.deadline_at || item.is_completed) {
+      return null;
+    }
+    const d = new Date(item.deadline_at);
+    if (Number.isNaN(d.getTime())) {
+      return null;
+    }
+    const msLeft = d.getTime() - Date.now();
+    const label = d.toLocaleDateString(undefined, { month: "short", day: "numeric" });
+    return { label, urgent: msLeft <= 24 * 60 * 60 * 1000 };
+  })();
 
   const categoryIcon: keyof typeof Ionicons.glyphMap = isEvent
     ? "calendar"
@@ -179,6 +194,23 @@ function ItemCardComponent({
               <View style={styles.doneChip}>
                 <Text style={styles.doneChipText}>Done</Text>
               </View>
+            ) : null}
+            {deadlineInfo ? (
+              <View style={deadlineInfo.urgent ? styles.overdueChip : styles.deadlineChip}>
+                <Text style={deadlineInfo.urgent ? styles.overdueChipText : styles.deadlineChipText}>
+                  Due {deadlineInfo.label}
+                </Text>
+              </View>
+            ) : null}
+            {isTask && !item.is_completed && item.time_limit_minutes && !selectionMode ? (
+              <Pressable
+                style={styles.timerChip}
+                onPress={onStartTimer ?? onPressCard}
+                hitSlop={6}
+              >
+                <Ionicons name="play" size={9} color={COLORS.bg} />
+                <Text style={styles.timerChipText}>{item.time_limit_minutes}m</Text>
+              </Pressable>
             ) : null}
             {isKillSwitch && item.is_canceled ? (
               <View style={styles.canceledChip}>
@@ -360,6 +392,31 @@ const styles = StyleSheet.create({
     color: "#86EFAC",
     fontSize: 10,
     fontWeight: "700",
+  },
+  deadlineChip: {
+    backgroundColor: "#143442",
+    paddingHorizontal: 7,
+    paddingVertical: 2,
+    borderRadius: 6,
+  },
+  deadlineChipText: {
+    color: "#7DD3FC",
+    fontSize: 10,
+    fontWeight: "700",
+  },
+  timerChip: {
+    flexDirection: "row",
+    alignItems: "center",
+    gap: 3,
+    backgroundColor: COLORS.accent,
+    paddingHorizontal: 7,
+    paddingVertical: 2,
+    borderRadius: 6,
+  },
+  timerChipText: {
+    color: COLORS.bg,
+    fontSize: 10,
+    fontWeight: "800",
   },
   canceledChip: {
     backgroundColor: "#1E2F32",

@@ -198,3 +198,35 @@ export function computeDailyTasksSummarySchedule(
     incompleteCount: incompleteDaily.length,
   };
 }
+
+export type TaskDeadlineScheduleResult =
+  | { kind: "none" }
+  | { kind: "past_due" }
+  | { kind: "scheduled_24h"; triggerAt: Date }
+  | { kind: "urgent"; triggerAt: Date };
+
+export function computeTaskDeadlineSchedule(
+  item: Pick<ItemResponse, "item_type" | "is_completed" | "deadline_at">,
+  now: Date = new Date(),
+): TaskDeadlineScheduleResult {
+  if (item.item_type !== "task" || item.is_completed || !item.deadline_at) {
+    return { kind: "none" };
+  }
+  const deadline = new Date(item.deadline_at);
+  if (Number.isNaN(deadline.getTime())) {
+    return { kind: "none" };
+  }
+  const msRemaining = deadline.getTime() - now.getTime();
+  if (msRemaining <= 0) {
+    return { kind: "past_due" };
+  }
+  const twentyFourHoursMs = 24 * ONE_HOUR_MS;
+  if (msRemaining > twentyFourHoursMs) {
+    return {
+      kind: "scheduled_24h",
+      triggerAt: new Date(deadline.getTime() - twentyFourHoursMs),
+    };
+  }
+  const delayMs = Math.min(ONE_HOUR_MS, Math.max(ONE_MINUTE_MS, Math.floor(msRemaining / 2)));
+  return { kind: "urgent", triggerAt: new Date(now.getTime() + delayMs) };
+}

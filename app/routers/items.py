@@ -26,6 +26,8 @@ from app.repositories.item_repository import ItemRepository
 from app.schemas.item import (
     ExtractPreviewResponse,
     ItemBatchCreateRequest,
+    ItemBulkDeleteRequest,
+    ItemBulkDeleteResponse,
     ItemCreateRequest,
     ItemListResponse,
     ItemResponse,
@@ -275,6 +277,7 @@ def _build_captured_item_from_create(
     )
 
     linked_event_id: uuid.UUID | None = None
+    linked_task_id: uuid.UUID | None = None
     if payload.item_type == ItemType.TASK and payload.linked_event_id is not None:
         parent = repo.get_by_id_and_device(payload.linked_event_id, device_id)
         if parent is None or parent.item_type != ItemType.EVENT:
@@ -283,6 +286,23 @@ def _build_captured_item_from_create(
                 detail="linked_event_id must reference an existing event.",
             )
         linked_event_id = parent.id
+    elif payload.item_type == ItemType.TASK and payload.linked_task_id is not None:
+        parent_task = repo.get_by_id_and_device(payload.linked_task_id, device_id)
+        if parent_task is None or parent_task.item_type != ItemType.TASK:
+            raise HTTPException(
+                status_code=status.HTTP_422_UNPROCESSABLE_CONTENT,
+                detail="linked_task_id must reference an existing task.",
+            )
+        linked_task_id = parent_task.id
+
+    deadline_at = (
+        ensure_aware_datetime(payload.deadline_at, active_tz)
+        if payload.item_type == ItemType.TASK
+        else None
+    )
+    time_limit_minutes = (
+        payload.time_limit_minutes if payload.item_type == ItemType.TASK else None
+    )
 
     return CapturedItem(
         device_id=device_id,
@@ -297,9 +317,13 @@ def _build_captured_item_from_create(
         notes=payload.notes.strip() if payload.notes and payload.notes.strip() else None,
         charge_date=charge_date,
         cancel_url=cancel_url,
+        alert_lead_hours=payload.alert_lead_hours,
         is_canceled=payload.is_canceled,
         is_completed=payload.is_completed,
         linked_event_id=linked_event_id,
+        linked_task_id=linked_task_id,
+        deadline_at=deadline_at,
+        time_limit_minutes=time_limit_minutes,
         repeat_frequency=repeat_freq,
         repeat_interval=repeat_interval,
         repeat_until=repeat_until,
@@ -317,6 +341,17 @@ def create_items_batch(
     created = repo.create_many(models)
     responses = [ItemResponse.from_model(row) for row in created]
     return ItemListResponse(items=responses, total=len(responses))
+
+
+@router.post("/bulk-delete", response_model=ItemBulkDeleteResponse)
+def bulk_delete_items(
+    payload: ItemBulkDeleteRequest,
+    device_id: Annotated[str, Depends(get_device_id)],
+    repo: Annotated[ItemRepository, Depends(get_item_repository)],
+) -> ItemBulkDeleteResponse:
+    """Delete multiple items belonging to the requesting device in one transaction."""
+    deleted_count = repo.delete_many_by_ids(device_id, payload.item_ids)
+    return ItemBulkDeleteResponse(deleted_count=deleted_count)
 
 
 @router.post("", response_model=ItemResponse, status_code=status.HTTP_201_CREATED)
@@ -416,6 +451,8 @@ def update_item(
                 status_code=status.HTTP_422_UNPROCESSABLE_CONTENT,
                 detail=str(exc),
             ) from exc
+    if "alert_lead_hours" in fields_set and payload.alert_lead_hours is not None:
+        item.alert_lead_hours = payload.alert_lead_hours
     if "is_canceled" in fields_set and payload.is_canceled is not None:
         item.is_canceled = payload.is_canceled
     if "is_completed" in fields_set and payload.is_completed is not None:
@@ -431,8 +468,33 @@ def update_item(
                     detail="linked_event_id must reference an existing event.",
                 )
             item.linked_event_id = parent.id
+            item.linked_task_id = None
+    if "linked_task_id" in fields_set:
+        if payload.linked_task_id is None:
+            item.linked_task_id = None
+        else:
+            if payload.linked_task_id == item.id:
+                raise HTTPException(
+                    status_code=status.HTTP_422_UNPROCESSABLE_CONTENT,
+                    detail="A task cannot be linked to itself.",
+                )
+            parent_task = repo.get_by_id_and_device(payload.linked_task_id, device_id)
+            if parent_task is None or parent_task.item_type != ItemType.TASK:
+                raise HTTPException(
+                    status_code=status.HTTP_422_UNPROCESSABLE_CONTENT,
+                    detail="linked_task_id must reference an existing task.",
+                )
+            item.linked_task_id = parent_task.id
+            item.linked_event_id = None
+    if "deadline_at" in fields_set:
+        item.deadline_at = ensure_aware_datetime(payload.deadline_at, active_tz)
+    if "time_limit_minutes" in fields_set:
+        item.time_limit_minutes = payload.time_limit_minutes
     if item.item_type != ItemType.TASK:
         item.linked_event_id = None
+        item.linked_task_id = None
+        item.deadline_at = None
+        item.time_limit_minutes = None
     if "repeat_frequency" in fields_set and payload.repeat_frequency is not None:
         item.repeat_frequency = payload.repeat_frequency
     if "repeat_interval" in fields_set and payload.repeat_interval is not None:

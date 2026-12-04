@@ -7,6 +7,7 @@ import React, { useCallback, useEffect, useMemo, useRef, useState } from "react"
 import {
   ActivityIndicator,
   Image,
+  KeyboardAvoidingView,
   Platform,
   Pressable,
   ScrollView,
@@ -26,6 +27,7 @@ import {
   updateItem,
 } from "../api/client";
 import { ConfirmModal, type ConfirmModalTone } from "../components/ConfirmModal";
+import { FocusTimerModal } from "../components/FocusTimerModal";
 import { type ProofImageSource, ProofZoomModal } from "../components/ProofZoomModal";
 import type { RootStackParamList } from "../navigation/types";
 import { exportItemIcs } from "../services/icsExportService";
@@ -57,8 +59,10 @@ import {
 } from "../utils/dateUtils";
 
 type Props = NativeStackScreenProps<RootStackParamList, "ItemDetail">;
-type PickerTarget = "event_start" | "event_end" | "charge_date" | "repeat_until";
+type PickerTarget = "event_start" | "event_end" | "deadline_at" | "charge_date" | "repeat_until";
 type PickerMode = "date" | "time";
+
+const TIME_LIMIT_PRESETS = [15, 30, 45, 60, 90] as const;
 
 const REPEAT_OPTIONS: { key: RepeatFrequency; label: string }[] = [
   { key: "none", label: "None" },
@@ -97,6 +101,9 @@ export function ItemDetailScreen({ route, navigation }: Props): React.JSX.Elemen
   const [proofSource, setProofSource] = useState<ProofImageSource | null>(null);
   const [zoomVisible, setZoomVisible] = useState<boolean>(false);
   const [availableEvents, setAvailableEvents] = useState<ItemResponse[]>([]);
+  const [availableTasks, setAvailableTasks] = useState<ItemResponse[]>([]);
+  const [timerOpen, setTimerOpen] = useState<boolean>(false);
+  const scrollViewRef = useRef<React.ComponentRef<typeof ScrollView> | null>(null);
 
   const [itemType, setItemType] = useState<ItemType>(
     initialItem?.item_type ?? initialItemType ?? "event",
@@ -123,6 +130,21 @@ export function ItemDetailScreen({ route, navigation }: Props): React.JSX.Elemen
   const [isCompleted, setIsCompleted] = useState<boolean>(initialItem?.is_completed ?? false);
   const [linkedEventId, setLinkedEventId] = useState<string | null>(
     initialItem?.linked_event_id ?? null,
+  );
+  const [linkedTaskId, setLinkedTaskId] = useState<string | null>(
+    initialItem?.linked_task_id ?? null,
+  );
+  const [deadlineAt, setDeadlineAt] = useState<Date | null>(
+    initialItem?.deadline_at ? new Date(initialItem.deadline_at) : null,
+  );
+  const [timeLimitMinutes, setTimeLimitMinutes] = useState<number | null>(
+    initialItem?.time_limit_minutes ?? null,
+  );
+  const [customMinutesText, setCustomMinutesText] = useState<string>(
+    initialItem?.time_limit_minutes &&
+      !(TIME_LIMIT_PRESETS as readonly number[]).includes(initialItem.time_limit_minutes)
+      ? String(initialItem.time_limit_minutes)
+      : "",
   );
   const [dialog, setDialog] = useState<{
     title: string;
@@ -165,6 +187,15 @@ export function ItemDetailScreen({ route, navigation }: Props): React.JSX.Elemen
     setIsCanceled(loaded.is_canceled);
     setIsCompleted(loaded.is_completed);
     setLinkedEventId(loaded.linked_event_id);
+    setLinkedTaskId(loaded.linked_task_id ?? null);
+    setDeadlineAt(loaded.deadline_at ? new Date(loaded.deadline_at) : null);
+    setTimeLimitMinutes(loaded.time_limit_minutes ?? null);
+    setCustomMinutesText(
+      loaded.time_limit_minutes &&
+        !(TIME_LIMIT_PRESETS as readonly number[]).includes(loaded.time_limit_minutes)
+        ? String(loaded.time_limit_minutes)
+        : "",
+    );
     setRepeatFrequency(loaded.repeat_frequency);
     setRepeatIntervalText(String(loaded.repeat_interval));
     setRepeatUntil(loaded.repeat_until ? new Date(loaded.repeat_until) : null);
@@ -172,21 +203,25 @@ export function ItemDetailScreen({ route, navigation }: Props): React.JSX.Elemen
 
   useEffect(() => {
     let active = true;
-    const loadEvents = async () => {
+    const loadParents = async () => {
       try {
-        const res = await listItems({ itemType: "event" });
+        const [evRes, taskRes] = await Promise.all([
+          listItems({ itemType: "event" }),
+          listItems({ itemType: "task" }),
+        ]);
         if (active) {
-          setAvailableEvents(res.items);
+          setAvailableEvents(evRes.items);
+          setAvailableTasks(taskRes.items.filter((t) => t.id !== itemId));
         }
       } catch {
-        // Non-blocking: task can still be saved without linking an event.
+        // Non-blocking: task can still be saved without linking a parent.
       }
     };
-    void loadEvents();
+    void loadParents();
     return () => {
       active = false;
     };
-  }, []);
+  }, [itemId]);
 
   useEffect(() => {
     if (isCreateMode || !itemId) {
@@ -266,6 +301,8 @@ export function ItemDetailScreen({ route, navigation }: Props): React.JSX.Elemen
       setEventStart(applyValue(eventStart));
     } else if (current.target === "event_end") {
       setEventEnd(applyValue(eventEnd ?? eventStart));
+    } else if (current.target === "deadline_at") {
+      setDeadlineAt(applyValue(deadlineAt ?? eventStart));
     } else if (current.target === "repeat_until") {
       const endOfDay = applyValue(repeatUntil ?? eventStart);
       endOfDay.setHours(23, 59, 59, 0);
@@ -294,12 +331,16 @@ export function ItemDetailScreen({ route, navigation }: Props): React.JSX.Elemen
       isCanceled !== item.is_canceled ||
       isCompleted !== item.is_completed ||
       linkedEventId !== item.linked_event_id ||
+      linkedTaskId !== (item.linked_task_id ?? null) ||
+      (deadlineAt ? deadlineAt.toISOString() : null) !== (item.deadline_at ?? null) ||
+      timeLimitMinutes !== (item.time_limit_minutes ?? null) ||
       repeatFrequency !== item.repeat_frequency ||
       repeatIntervalText.trim() !== String(item.repeat_interval)
     );
   }, [
     alertLeadHours,
     cancelUrl,
+    deadlineAt,
     isAllDay,
     isCanceled,
     isCompleted,
@@ -307,9 +348,11 @@ export function ItemDetailScreen({ route, navigation }: Props): React.JSX.Elemen
     item,
     itemType,
     linkedEventId,
+    linkedTaskId,
     notes,
     repeatFrequency,
     repeatIntervalText,
+    timeLimitMinutes,
     title,
     venue,
   ]);
@@ -370,6 +413,9 @@ export function ItemDetailScreen({ route, navigation }: Props): React.JSX.Elemen
           createPayload.event_end = eventEnd ? formatLocalIsoWithOffset(eventEnd) : null;
           createPayload.is_completed = isCompleted;
           createPayload.linked_event_id = linkedEventId;
+          createPayload.linked_task_id = linkedEventId ? null : linkedTaskId;
+          createPayload.deadline_at = deadlineAt ? formatLocalIsoWithOffset(deadlineAt) : null;
+          createPayload.time_limit_minutes = timeLimitMinutes;
         } else {
           const effectiveCharge = isAllDay ? normalizeDateOnlyRenewal(chargeDate) : chargeDate;
           createPayload.charge_date = formatLocalIsoWithOffset(effectiveCharge);
@@ -397,6 +443,9 @@ export function ItemDetailScreen({ route, navigation }: Props): React.JSX.Elemen
           updatePayload.event_end = eventEnd ? formatLocalIsoWithOffset(eventEnd) : null;
           updatePayload.is_completed = isCompleted;
           updatePayload.linked_event_id = linkedEventId;
+          updatePayload.linked_task_id = linkedEventId ? null : linkedTaskId;
+          updatePayload.deadline_at = deadlineAt ? formatLocalIsoWithOffset(deadlineAt) : null;
+          updatePayload.time_limit_minutes = timeLimitMinutes;
         } else {
           const effectiveCharge = isAllDay ? normalizeDateOnlyRenewal(chargeDate) : chargeDate;
           updatePayload.charge_date = formatLocalIsoWithOffset(effectiveCharge);
@@ -663,7 +712,16 @@ export function ItemDetailScreen({ route, navigation }: Props): React.JSX.Elemen
 
   return (
     <SafeAreaView style={styles.safeArea} edges={["bottom", "left", "right"]}>
-      <ScrollView contentContainerStyle={styles.scrollContent}>
+      <KeyboardAvoidingView
+        style={styles.flex}
+        behavior={Platform.OS === "ios" ? "padding" : "height"}
+        keyboardVerticalOffset={Platform.OS === "ios" ? 90 : 84}
+      >
+      <ScrollView
+        ref={scrollViewRef}
+        contentContainerStyle={styles.scrollContent}
+        keyboardShouldPersistTaps="handled"
+      >
         {!isCreateMode ? (
           <Pressable
             style={styles.proofBanner}
@@ -858,14 +916,107 @@ export function ItemDetailScreen({ route, navigation }: Props): React.JSX.Elemen
               </>
             ) : null}
 
+            <Text style={styles.label}>Deadline (Optional)</Text>
+            <View style={styles.dateRow}>
+              <Text style={styles.dateValue}>
+                {deadlineAt
+                  ? formatCardDateTime(deadlineAt.toISOString(), false)
+                  : "No deadline"}
+              </Text>
+              <View style={styles.dateBtns}>
+                <Pressable
+                  style={styles.smallBtn}
+                  onPress={() => setActivePicker({ target: "deadline_at", mode: "date" })}
+                >
+                  <Text style={styles.smallBtnText}>Date</Text>
+                </Pressable>
+                <Pressable
+                  style={styles.smallBtn}
+                  onPress={() => setActivePicker({ target: "deadline_at", mode: "time" })}
+                >
+                  <Text style={styles.smallBtnText}>Time</Text>
+                </Pressable>
+                {deadlineAt ? (
+                  <Pressable style={styles.clearBtn} onPress={() => setDeadlineAt(null)}>
+                    <Text style={styles.clearBtnText}>Clear</Text>
+                  </Pressable>
+                ) : null}
+              </View>
+            </View>
+
+            <Text style={styles.label}>Time Limit &amp; Focus Timer (Optional)</Text>
+            <View style={styles.repeatRow}>
+              <Pressable
+                style={[styles.repeatPill, timeLimitMinutes === null && styles.repeatPillActive]}
+                onPress={() => {
+                  setTimeLimitMinutes(null);
+                  setCustomMinutesText("");
+                }}
+              >
+                <Text
+                  style={[
+                    styles.repeatPillText,
+                    timeLimitMinutes === null && styles.repeatPillTextActive,
+                  ]}
+                >
+                  None
+                </Text>
+              </Pressable>
+              {TIME_LIMIT_PRESETS.map((mins) => {
+                const active = timeLimitMinutes === mins && !customMinutesText;
+                return (
+                  <Pressable
+                    key={mins}
+                    style={[styles.repeatPill, active && styles.repeatPillActive]}
+                    onPress={() => {
+                      setTimeLimitMinutes(mins);
+                      setCustomMinutesText("");
+                    }}
+                  >
+                    <Text
+                      style={[styles.repeatPillText, active && styles.repeatPillTextActive]}
+                    >
+                      {mins}m
+                    </Text>
+                  </Pressable>
+                );
+              })}
+            </View>
+            <View style={styles.intervalRow}>
+              <Text style={styles.intervalLabel}>Custom limit:</Text>
+              <TextInput
+                style={styles.intervalInput}
+                value={customMinutesText}
+                onChangeText={(txt) => {
+                  setCustomMinutesText(txt);
+                  const mins = Number.parseInt(txt.trim(), 10);
+                  if (!Number.isNaN(mins) && mins >= 1 && mins <= 1440) {
+                    setTimeLimitMinutes(mins);
+                  } else if (!txt.trim()) {
+                    setTimeLimitMinutes(null);
+                  }
+                }}
+                placeholder="min"
+                placeholderTextColor="#6F9488"
+                keyboardType="number-pad"
+                maxLength={4}
+              />
+              <Text style={styles.intervalLabel}>minutes</Text>
+              {!isCreateMode && !isCompleted && timeLimitMinutes ? (
+                <Pressable style={styles.smallBtn} onPress={() => setTimerOpen(true)}>
+                  <Text style={styles.smallBtnText}>Start Timer ({timeLimitMinutes}m)</Text>
+                </Pressable>
+              ) : null}
+            </View>
+
             <View style={styles.switchRow}>
               <Text style={styles.label}>Mark Done</Text>
               <Switch value={isCompleted} onValueChange={setIsCompleted} />
             </View>
 
-            {availableEvents.length > 0 ? (
+            {availableEvents.length > 0 || availableTasks.length > 0 ? (
               <>
-                <Text style={styles.label}>Link to Event (Optional)</Text>
+                <Text style={styles.label}>Link to Parent Event or Task (Optional)</Text>
                 <ScrollView
                   horizontal
                   showsHorizontalScrollIndicator={false}
@@ -874,14 +1025,19 @@ export function ItemDetailScreen({ route, navigation }: Props): React.JSX.Elemen
                   <Pressable
                     style={[
                       styles.repeatPill,
-                      linkedEventId === null && styles.repeatPillActive,
+                      linkedEventId === null && linkedTaskId === null && styles.repeatPillActive,
                     ]}
-                    onPress={() => setLinkedEventId(null)}
+                    onPress={() => {
+                      setLinkedEventId(null);
+                      setLinkedTaskId(null);
+                    }}
                   >
                     <Text
                       style={[
                         styles.repeatPillText,
-                        linkedEventId === null && styles.repeatPillTextActive,
+                        linkedEventId === null &&
+                          linkedTaskId === null &&
+                          styles.repeatPillTextActive,
                       ]}
                     >
                       None
@@ -891,9 +1047,12 @@ export function ItemDetailScreen({ route, navigation }: Props): React.JSX.Elemen
                     const selected = linkedEventId === ev.id;
                     return (
                       <Pressable
-                        key={ev.id}
+                        key={`ev-${ev.id}`}
                         style={[styles.repeatPill, selected && styles.repeatPillActive]}
-                        onPress={() => setLinkedEventId(ev.id)}
+                        onPress={() => {
+                          setLinkedEventId(ev.id);
+                          setLinkedTaskId(null);
+                        }}
                       >
                         <Text
                           style={[
@@ -901,7 +1060,29 @@ export function ItemDetailScreen({ route, navigation }: Props): React.JSX.Elemen
                             selected && styles.repeatPillTextActive,
                           ]}
                         >
-                          {ev.title}
+                          Event: {ev.title}
+                        </Text>
+                      </Pressable>
+                    );
+                  })}
+                  {availableTasks.map((t) => {
+                    const selected = linkedTaskId === t.id;
+                    return (
+                      <Pressable
+                        key={`tk-${t.id}`}
+                        style={[styles.repeatPill, selected && styles.repeatPillActive]}
+                        onPress={() => {
+                          setLinkedTaskId(t.id);
+                          setLinkedEventId(null);
+                        }}
+                      >
+                        <Text
+                          style={[
+                            styles.repeatPillText,
+                            selected && styles.repeatPillTextActive,
+                          ]}
+                        >
+                          Task: {t.title}
                         </Text>
                       </Pressable>
                     );
@@ -1069,6 +1250,9 @@ export function ItemDetailScreen({ route, navigation }: Props): React.JSX.Elemen
           style={[styles.input, styles.notesInput]}
           value={notes}
           onChangeText={setNotes}
+          onFocus={() => {
+            setTimeout(() => scrollViewRef.current?.scrollToEnd({ animated: true }), 140);
+          }}
           placeholder="Optional notes"
           placeholderTextColor="#6F9488"
           multiline
@@ -1106,6 +1290,7 @@ export function ItemDetailScreen({ route, navigation }: Props): React.JSX.Elemen
           ) : null}
         </View>
       </ScrollView>
+      </KeyboardAvoidingView>
 
       {activePicker ? (
         <DateTimePicker
@@ -1114,9 +1299,11 @@ export function ItemDetailScreen({ route, navigation }: Props): React.JSX.Elemen
               ? eventStart
               : activePicker.target === "event_end"
                 ? (eventEnd ?? eventStart)
-                : activePicker.target === "repeat_until"
-                  ? (repeatUntil ?? eventStart)
-                  : chargeDate
+                : activePicker.target === "deadline_at"
+                  ? (deadlineAt ?? eventStart)
+                  : activePicker.target === "repeat_until"
+                    ? (repeatUntil ?? eventStart)
+                    : chargeDate
           }
           mode={activePicker.mode}
           is24Hour={false}
@@ -1129,6 +1316,30 @@ export function ItemDetailScreen({ route, navigation }: Props): React.JSX.Elemen
         source={proofSource}
         title={title || "Screenshot Proof"}
         onClose={() => setZoomVisible(false)}
+      />
+
+      <FocusTimerModal
+        visible={timerOpen}
+        task={
+          item
+            ? {
+                ...item,
+                title: title.trim() || item.title,
+                time_limit_minutes: timeLimitMinutes,
+              }
+            : null
+        }
+        onCompleteTask={(finishedTask) => {
+          setTimerOpen(false);
+          setIsCompleted(true);
+          if (itemId) {
+            void updateItem(finishedTask.id, { is_completed: true }).then(() => {
+              allowLeaveRef.current = true;
+              navigation.goBack();
+            });
+          }
+        }}
+        onClose={() => setTimerOpen(false)}
       />
 
       <ConfirmModal
@@ -1154,6 +1365,9 @@ const styles = StyleSheet.create({
   safeArea: {
     flex: 1,
     backgroundColor: "#040D12",
+  },
+  flex: {
+    flex: 1,
   },
   centered: {
     flex: 1,

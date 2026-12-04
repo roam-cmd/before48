@@ -14,12 +14,15 @@ interface TaskTimelineViewProps {
   events: ItemResponse[];
   imageSources: Record<string, ProofImageSource>;
   missedTaskReasons?: Record<string, string>;
+  acknowledgedMissedIds?: Set<string>;
   selectionMode?: boolean;
   selectedIds?: Set<string>;
   onPressItem: (item: ItemResponse) => void;
   onLongPressItem?: (item: ItemResponse) => void;
   onPressThumb: (item: ItemResponse, source: ProofImageSource) => void;
   onToggleCompleted: (item: ItemResponse, nextVal: boolean) => void;
+  onAcknowledgeMissed?: (item: ItemResponse) => void;
+  onStartTimer?: (item: ItemResponse) => void;
   onClearDone?: (doneItems: ItemResponse[]) => void;
 }
 
@@ -47,19 +50,50 @@ function TaskTimelineViewComponent({
   events,
   imageSources,
   missedTaskReasons,
+  acknowledgedMissedIds,
   selectionMode = false,
   selectedIds,
   onPressItem,
   onLongPressItem,
   onPressThumb,
   onToggleCompleted,
+  onAcknowledgeMissed,
+  onStartTimer,
   onClearDone,
 }: TaskTimelineViewProps): React.JSX.Element {
-  const { missedTasks, linkedGroups, activeSections, doneTasks } = useMemo(() => {
+  const { missedTasks, linkedGroups, activeSections, doneTasks, childrenByTaskId } = useMemo(() => {
     const reasons = missedTaskReasons ?? {};
     const eventById = new Map<string, ItemResponse>();
     for (const ev of events) {
       eventById.set(ev.id, ev);
+    }
+
+    const activeTaskById = new Map<string, ItemResponse>();
+    for (const t of tasks) {
+      if (!t.is_completed) {
+        activeTaskById.set(t.id, t);
+      }
+    }
+
+    const childMap = new Map<string, ItemResponse[]>();
+    const nestedChildIds = new Set<string>();
+    for (const t of tasks) {
+      if (
+        !t.is_completed &&
+        t.linked_task_id &&
+        t.linked_task_id !== t.id &&
+        activeTaskById.has(t.linked_task_id)
+      ) {
+        // Guard against 2-node cycles
+        const parentTask = activeTaskById.get(t.linked_task_id);
+        if (parentTask?.linked_task_id === t.id) {
+          continue;
+        }
+        const list = childMap.get(t.linked_task_id) ?? [];
+        list.push(t);
+        childMap.set(t.linked_task_id, list);
+        nestedChildIds.add(t.id);
+      }
     }
 
     const missed: { task: ItemResponse; reason: string }[] = [];
@@ -76,8 +110,13 @@ function TaskTimelineViewComponent({
         continue;
       }
 
+      if (nestedChildIds.has(task.id)) {
+        continue;
+      }
+
       const explicitReason = reasons[task.id];
-      if (explicitReason || isItemOverdue(task)) {
+      const isAcknowledged = acknowledgedMissedIds?.has(task.id) ?? false;
+      if (!isAcknowledged && (explicitReason || isItemOverdue(task))) {
         missed.push({
           task,
           reason: explicitReason ?? "Overdue",
@@ -126,8 +165,9 @@ function TaskTimelineViewComponent({
       linkedGroups: Array.from(grouped.values()),
       activeSections: sections,
       doneTasks: done,
+      childrenByTaskId: childMap,
     };
-  }, [events, missedTaskReasons, tasks]);
+  }, [acknowledgedMissedIds, events, missedTaskReasons, tasks]);
 
   const hasActiveTasks =
     missedTasks.length > 0 || linkedGroups.length > 0 || activeSections.length > 0;
@@ -138,89 +178,107 @@ function TaskTimelineViewComponent({
     isLast: boolean,
     branchedFromEvent: boolean,
     missedReason?: string,
-  ) => {
+    depth = 0,
+  ): React.JSX.Element => {
     const isMissed = Boolean(missedReason);
     const nodeColor = getTaskNodeColor(task, isMissed);
     const source = imageSources[task.id] ?? null;
+    const subTasks = depth < 2 && !task.is_completed ? (childrenByTaskId.get(task.id) ?? []) : [];
 
     return (
-      <View key={task.id} style={styles.nodeRow}>
-        <View style={styles.railCol}>
-          {isMissed ? (
-            <View
-              style={[
-                styles.dashedRailTop,
-                isFirst && !branchedFromEvent && styles.dashedRailHidden,
-              ]}
-            />
-          ) : (
-            <View
-              style={[
-                styles.railLineTop,
-                isFirst && !branchedFromEvent && styles.railHidden,
-              ]}
-            />
-          )}
-
-          <View
-            style={[
-              styles.nodeOuter,
-              { borderColor: nodeColor },
-              isMissed && styles.missedNodeOuter,
-            ]}
-          >
+      <View key={task.id} style={depth > 0 ? styles.subTaskIndent : undefined}>
+        <View style={styles.nodeRow}>
+          <View style={styles.railCol}>
             {isMissed ? (
-              <Ionicons name="alert" size={10} color={COLORS.killSwitchRed} />
+              <View
+                style={[
+                  styles.dashedRailTop,
+                  isFirst && !branchedFromEvent && styles.dashedRailHidden,
+                ]}
+              />
             ) : (
               <View
                 style={[
-                  styles.nodeInner,
-                  { backgroundColor: task.is_completed ? nodeColor : COLORS.bg },
+                  styles.railLineTop,
+                  isFirst && !branchedFromEvent && styles.railHidden,
                 ]}
               />
+            )}
+
+            <View
+              style={[
+                styles.nodeOuter,
+                { borderColor: nodeColor },
+                isMissed && styles.missedNodeOuter,
+              ]}
+            >
+              {isMissed ? (
+                <Ionicons name="alert" size={10} color={COLORS.killSwitchRed} />
+              ) : (
+                <View
+                  style={[
+                    styles.nodeInner,
+                    { backgroundColor: task.is_completed ? nodeColor : COLORS.bg },
+                  ]}
+                />
+              )}
+            </View>
+
+            {isMissed ? (
+              <View
+                style={[styles.dashedRailBottom, isLast && subTasks.length === 0 && styles.dashedRailHidden]}
+              />
+            ) : (
+              <View style={[styles.railLineBottom, isLast && subTasks.length === 0 && styles.railHidden]} />
             )}
           </View>
 
           {isMissed ? (
-            <View
-              style={[styles.dashedRailBottom, isLast && styles.dashedRailHidden]}
-            />
-          ) : (
-            <View style={[styles.railLineBottom, isLast && styles.railHidden]} />
-          )}
-        </View>
-
-        {isMissed ? (
-          <View style={styles.brokenConnector}>
-            <View style={styles.brokenDash} />
-            <View style={styles.brokenDash} />
-          </View>
-        ) : (
-          <View style={styles.branchConnector} />
-        )}
-
-        <View style={styles.cardSlot}>
-          {missedReason ? (
-            <View style={styles.missedReasonRow}>
-              <Ionicons name="warning-outline" size={11} color={COLORS.killSwitchRed} />
-              <Text style={styles.missedReasonText}>{missedReason}</Text>
+            <View style={styles.brokenConnector}>
+              <View style={styles.brokenDash} />
+              <View style={styles.brokenDash} />
             </View>
-          ) : null}
-          <SwipeableTaskCard
-            item={task}
-            imageSource={source}
-            selectionMode={selectionMode}
-            selected={selectedIds?.has(task.id) ?? false}
-            onPressCard={() => onPressItem(task)}
-            onLongPress={onLongPressItem ? () => onLongPressItem(task) : undefined}
-            onPressThumb={() => {
-              if (source) {
-                onPressThumb(task, source);
+          ) : (
+            <View style={styles.branchConnector} />
+          )}
+
+          <View style={styles.cardSlot}>
+            {missedReason ? (
+              <View style={styles.missedReasonRow}>
+                <Ionicons name="warning-outline" size={11} color={COLORS.killSwitchRed} />
+                <Text style={styles.missedReasonText}>{missedReason}</Text>
+              </View>
+            ) : null}
+            <SwipeableTaskCard
+              item={task}
+              imageSource={source}
+              selectionMode={selectionMode}
+              selected={selectedIds?.has(task.id) ?? false}
+              swipeLeftLabel={isMissed ? "Confirm" : "Done"}
+              swipeLeftColor={isMissed ? COLORS.primary : COLORS.doneGreen}
+              onSwipeLeft={
+                isMissed && onAcknowledgeMissed ? () => onAcknowledgeMissed(task) : undefined
               }
-            }}
-            onToggleCompleted={(nextVal) => onToggleCompleted(task, nextVal)}
-          />
+              onStartTimer={onStartTimer ? () => onStartTimer(task) : undefined}
+              onPressCard={() => onPressItem(task)}
+              onLongPress={onLongPressItem ? () => onLongPressItem(task) : undefined}
+              onPressThumb={() => {
+                if (source) {
+                  onPressThumb(task, source);
+                }
+              }}
+              onToggleCompleted={(nextVal) => onToggleCompleted(task, nextVal)}
+            />
+          </View>
         </View>
+
+        {subTasks.length > 0 ? (
+          <View style={styles.subTasksWrap}>
+            {subTasks.map((child, cIdx) =>
+              renderNodeRow(child, cIdx === 0, cIdx === subTasks.length - 1, true, undefined, depth + 1),
+            )}
+          </View>
+        ) : null}
       </View>
     );
   };
@@ -243,7 +301,7 @@ function TaskTimelineViewComponent({
                 Missed · Broken Chain ({missedTasks.length})
               </Text>
             </View>
-            <Text style={styles.missedSubHint}>Swipe left to repair</Text>
+            <Text style={styles.missedSubHint}>Swipe left to confirm</Text>
           </View>
           {missedTasks.map(({ task, reason }, idx) =>
             renderNodeRow(task, idx === 0, idx === missedTasks.length - 1, false, reason),
@@ -554,5 +612,11 @@ const styles = StyleSheet.create({
   cardSlot: {
     flex: 1,
     paddingTop: 4,
+  },
+  subTasksWrap: {
+    marginLeft: 18,
+  },
+  subTaskIndent: {
+    marginLeft: 2,
   },
 });

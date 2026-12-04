@@ -2,6 +2,8 @@ import type { NativeStackScreenProps } from "@react-navigation/native-stack";
 import React, { useEffect, useState } from "react";
 import {
   ActivityIndicator,
+  KeyboardAvoidingView,
+  Platform,
   Pressable,
   ScrollView,
   StyleSheet,
@@ -221,7 +223,15 @@ export function SettingsScreen({ navigation }: Props): React.JSX.Element {
 
   return (
     <SafeAreaView style={styles.safeArea} edges={["bottom", "left", "right"]}>
-      <ScrollView contentContainerStyle={styles.scrollContent}>
+      <KeyboardAvoidingView
+        style={styles.flex}
+        behavior={Platform.OS === "ios" ? "padding" : "height"}
+        keyboardVerticalOffset={Platform.OS === "ios" ? 90 : 80}
+      >
+      <ScrollView
+        contentContainerStyle={styles.scrollContent}
+        keyboardShouldPersistTaps="handled"
+      >
         <View style={styles.sectionHeader}>
           <Text style={styles.sectionTitle}>Vision API Keys (BYOK)</Text>
           <Pressable onPress={() => setShowKeys((prev) => !prev)}>
@@ -328,6 +338,7 @@ export function SettingsScreen({ navigation }: Props): React.JSX.Element {
           {deviceId}
         </Text>
       </ScrollView>
+      </KeyboardAvoidingView>
 
       <ConfirmModal
         visible={dialog !== null}
@@ -354,6 +365,9 @@ const styles = StyleSheet.create({
   safeArea: {
     flex: 1,
     backgroundColor: "#040D12",
+  },
+  flex: {
+    flex: 1,
   },
   centered: {
     flex: 1,

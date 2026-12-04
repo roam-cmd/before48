@@ -1,6 +1,6 @@
 import { Ionicons } from "@expo/vector-icons";
 import React, { useMemo, useState } from "react";
-import { Pressable, StyleSheet, Text, View } from "react-native";
+import { Modal, Pressable, ScrollView, StyleSheet, Text, View } from "react-native";
 import Svg, { Circle, Line, Rect, Text as SvgText } from "react-native-svg";
 
 import { COLORS } from "../theme/colors";
@@ -8,6 +8,7 @@ import type { AnalyticsResponse, HeatmapDay } from "../types/api";
 
 interface AnalyticsViewProps {
   analytics: AnalyticsResponse | null;
+  onPressItemId?: (itemId: string) => void;
 }
 
 const HEATMAP_COLORS = [
@@ -33,8 +34,12 @@ function formatShortTooltipDate(ymd: string): string {
   return parsed.toLocaleDateString(undefined, { month: "short", day: "numeric" });
 }
 
-function AnalyticsViewComponent({ analytics }: AnalyticsViewProps): React.JSX.Element {
+function AnalyticsViewComponent({
+  analytics,
+  onPressItemId,
+}: AnalyticsViewProps): React.JSX.Element {
   const [selectedDay, setSelectedDay] = useState<HeatmapDay | null>(null);
+  const [breakdownOpen, setBreakdownOpen] = useState<boolean>(false);
 
   const monthLabels = useMemo(() => {
     if (!analytics || analytics.heatmap.length === 0) {
@@ -123,11 +128,15 @@ function AnalyticsViewComponent({ analytics }: AnalyticsViewProps): React.JSX.El
             <Text style={styles.chartSubtitle}>12-week momentum across tasks &amp; events</Text>
           </View>
           {selectedDay ? (
-            <Pressable style={styles.tooltipPill} onPress={() => setSelectedDay(null)}>
+            <Pressable
+              style={styles.tooltipPill}
+              onPress={() => setBreakdownOpen(true)}
+            >
               <Text style={styles.tooltipText} numberOfLines={1}>
                 {formatShortTooltipDate(selectedDay.date)} · {selectedDay.count} done
                 {selectedDay.missed > 0 ? ` · ${selectedDay.missed} missed` : ""}
               </Text>
+              <Ionicons name="chevron-forward" size={12} color={COLORS.accent} />
             </Pressable>
           ) : null}
         </View>
@@ -346,6 +355,118 @@ function AnalyticsViewComponent({ analytics }: AnalyticsViewProps): React.JSX.El
           </View>
         </View>
       </View>
+
+      <Modal
+        visible={breakdownOpen && selectedDay !== null}
+        transparent
+        statusBarTranslucent
+        animationType="fade"
+        onRequestClose={() => setBreakdownOpen(false)}
+      >
+        <Pressable style={styles.modalBackdrop} onPress={() => setBreakdownOpen(false)}>
+          <Pressable style={styles.modalCard} onPress={() => undefined}>
+            <View style={styles.modalHeader}>
+              <View>
+                <Text style={styles.modalTitle}>
+                  {selectedDay ? formatShortTooltipDate(selectedDay.date) : ""}
+                </Text>
+                <Text style={styles.modalSubtitle}>
+                  {selectedDay?.count ?? 0} done · {selectedDay?.missed ?? 0} missed
+                </Text>
+              </View>
+              <Pressable onPress={() => setBreakdownOpen(false)} hitSlop={10}>
+                <Ionicons name="close" size={22} color={COLORS.accent} />
+              </Pressable>
+            </View>
+
+            <ScrollView style={styles.modalList} contentContainerStyle={styles.modalListContent}>
+              {(() => {
+                const detail = selectedDay
+                  ? analytics.day_details?.[selectedDay.date]
+                  : undefined;
+                const doneItems = detail?.done ?? [];
+                const missedItems = detail?.missed ?? [];
+
+                if (doneItems.length === 0 && missedItems.length === 0) {
+                  return (
+                    <Text style={styles.modalEmptyText}>
+                      No recorded tasks or events for this day.
+                    </Text>
+                  );
+                }
+
+                return (
+                  <>
+                    {missedItems.length > 0 ? (
+                      <View style={styles.modalSection}>
+                        <Text style={styles.modalMissedHeading}>
+                          Missed ({missedItems.length})
+                        </Text>
+                        {missedItems.map((entry, idx) => (
+                          <Pressable
+                            key={`m-${entry.id}-${idx}`}
+                            style={styles.modalRow}
+                            onPress={() => {
+                              setBreakdownOpen(false);
+                              onPressItemId?.(entry.id);
+                            }}
+                          >
+                            <Ionicons
+                              name="alert-circle"
+                              size={16}
+                              color={COLORS.killSwitchRed}
+                            />
+                            <Text style={styles.modalRowTitle} numberOfLines={1}>
+                              {entry.title}
+                            </Text>
+                            <Ionicons
+                              name="chevron-forward"
+                              size={14}
+                              color={COLORS.textMuted}
+                            />
+                          </Pressable>
+                        ))}
+                      </View>
+                    ) : null}
+
+                    {doneItems.length > 0 ? (
+                      <View style={styles.modalSection}>
+                        <Text style={styles.modalDoneHeading}>
+                          Completed ({doneItems.length})
+                        </Text>
+                        {doneItems.map((entry, idx) => (
+                          <Pressable
+                            key={`d-${entry.id}-${idx}`}
+                            style={styles.modalRow}
+                            onPress={() => {
+                              setBreakdownOpen(false);
+                              onPressItemId?.(entry.id);
+                            }}
+                          >
+                            <Ionicons
+                              name="checkmark-circle"
+                              size={16}
+                              color={COLORS.doneGreen}
+                            />
+                            <Text style={styles.modalRowTitle} numberOfLines={1}>
+                              {entry.title}
+                            </Text>
+                            <Ionicons
+                              name="chevron-forward"
+                              size={14}
+                              color={COLORS.textMuted}
+                            />
+                          </Pressable>
+                        ))}
+                      </View>
+                    ) : null}
+                  </>
+                );
+              })()}
+            </ScrollView>
+          </Pressable>
+        </Pressable>
+      </Modal>
     </View>
   );
 }
@@ -429,13 +550,16 @@ const styles = StyleSheet.create({
   },
   tooltipPill: {
     flexShrink: 0,
-    maxWidth: "56%",
+    maxWidth: "60%",
+    flexDirection: "row",
+    alignItems: "center",
+    gap: 4,
     backgroundColor: COLORS.bg,
     borderWidth: 1,
     borderColor: COLORS.accent,
     borderRadius: 10,
     paddingHorizontal: 9,
-    paddingVertical: 4,
+    paddingVertical: 5,
   },
   tooltipText: {
     color: COLORS.textPrimary,
@@ -502,6 +626,82 @@ const styles = StyleSheet.create({
   legendText: {
     color: COLORS.textMuted,
     fontSize: 10,
+    fontWeight: "600",
+  },
+  modalBackdrop: {
+    flex: 1,
+    backgroundColor: "rgba(4, 13, 18, 0.82)",
+    justifyContent: "center",
+    paddingHorizontal: 20,
+  },
+  modalCard: {
+    backgroundColor: COLORS.surface,
+    borderRadius: 22,
+    borderWidth: 1,
+    borderColor: COLORS.primary,
+    padding: 18,
+    maxHeight: "72%",
+    gap: 12,
+  },
+  modalHeader: {
+    flexDirection: "row",
+    alignItems: "center",
+    justifyContent: "space-between",
+  },
+  modalTitle: {
+    color: COLORS.textPrimary,
+    fontSize: 19,
+    fontWeight: "800",
+  },
+  modalSubtitle: {
+    color: COLORS.accent,
+    fontSize: 12,
+    marginTop: 2,
+  },
+  modalList: {
+    maxHeight: 340,
+  },
+  modalListContent: {
+    gap: 14,
+  },
+  modalEmptyText: {
+    color: COLORS.textSecondary,
+    fontSize: 13,
+    textAlign: "center",
+    paddingVertical: 16,
+  },
+  modalSection: {
+    gap: 6,
+  },
+  modalMissedHeading: {
+    color: "#FDA4AF",
+    fontSize: 11.5,
+    fontWeight: "800",
+    letterSpacing: 0.6,
+    textTransform: "uppercase",
+  },
+  modalDoneHeading: {
+    color: "#86EFAC",
+    fontSize: 11.5,
+    fontWeight: "800",
+    letterSpacing: 0.6,
+    textTransform: "uppercase",
+  },
+  modalRow: {
+    flexDirection: "row",
+    alignItems: "center",
+    gap: 9,
+    backgroundColor: COLORS.surfaceDeep,
+    borderWidth: 1,
+    borderColor: COLORS.border,
+    borderRadius: 12,
+    paddingHorizontal: 11,
+    paddingVertical: 10,
+  },
+  modalRowTitle: {
+    flex: 1,
+    color: COLORS.textPrimary,
+    fontSize: 13.5,
     fontWeight: "600",
   },
 });

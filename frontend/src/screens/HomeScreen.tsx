@@ -35,6 +35,7 @@ import { BatchReviewModal } from "../components/BatchReviewModal";
 import { type ActiveTab, BottomNavBar } from "../components/BottomNavBar";
 import { ConfirmModal, type ConfirmModalTone } from "../components/ConfirmModal";
 import { ExtractionErrorBanner } from "../components/ExtractionErrorBanner";
+import { FocusTimerModal } from "../components/FocusTimerModal";
 import { ItemCard } from "../components/ItemCard";
 import { type ProofImageSource, ProofZoomModal } from "../components/ProofZoomModal";
 import { TaskTimelineView } from "../components/TaskTimelineView";
@@ -57,8 +58,10 @@ import {
   syncItemNotification,
 } from "../services/notificationService";
 import {
+  getAcknowledgedMissedTaskIds,
   getTutorialCompleted,
   hasAnyVisionKey,
+  saveAcknowledgedMissedTaskIds,
   setTutorialCompleted,
 } from "../services/secureStorage";
 import { COLORS } from "../theme/colors";
@@ -141,6 +144,8 @@ export function HomeScreen({ navigation }: Props): React.JSX.Element {
   const [selectionMode, setSelectionMode] = useState<boolean>(false);
   const [selectedIds, setSelectedIds] = useState<Set<string>>(() => new Set());
   const [bulkBusy, setBulkBusy] = useState<boolean>(false);
+  const [acknowledgedMissedIds, setAcknowledgedMissedIds] = useState<Set<string>>(() => new Set());
+  const [timerTask, setTimerTask] = useState<ItemResponse | null>(null);
   const [dialog, setDialog] = useState<ActiveDialogState | null>(null);
   const [toast, setToast] = useState<ToastState | null>(null);
 
@@ -172,14 +177,18 @@ export function HomeScreen({ navigation }: Props): React.JSX.Element {
     setLoadError(null);
 
     try {
-      const [listResult, analyticsResult, keysConfigured, tutorialDone] = await Promise.all([
-        listItems(),
-        getAnalytics().catch(() => null),
-        hasAnyVisionKey(),
-        getTutorialCompleted(),
-      ]);
+      const todayYmd = toLocalDateKey(new Date());
+      const [listResult, analyticsResult, keysConfigured, tutorialDone, ackIds] =
+        await Promise.all([
+          listItems(),
+          getAnalytics().catch(() => null),
+          hasAnyVisionKey(),
+          getTutorialCompleted(),
+          getAcknowledgedMissedTaskIds(todayYmd),
+        ]);
       hasLoadedOnceRef.current = true;
       setItems(listResult.items);
+      setAcknowledgedMissedIds(new Set(ackIds));
       void syncDailyTasksReminder(listResult.items);
       if (analyticsResult) {
         setAnalytics(analyticsResult);
@@ -474,6 +483,29 @@ export function HomeScreen({ navigation }: Props): React.JSX.Element {
         onConfirm: () => setDialog(null),
       });
     }
+  }, []);
+
+  const handleAcknowledgeMissed = useCallback((item: ItemResponse) => {
+    const todayYmd = toLocalDateKey(new Date());
+    setAcknowledgedMissedIds((prev) => {
+      const next = new Set(prev);
+      next.add(item.id);
+      void saveAcknowledgedMissedTaskIds(todayYmd, Array.from(next));
+      return next;
+    });
+    setToast({
+      message: `Confirmed "${item.title}" — moved to active`,
+      icon: "arrow-down-circle",
+      actionLabel: "Undo",
+      onAction: () => {
+        setAcknowledgedMissedIds((prev) => {
+          const next = new Set(prev);
+          next.delete(item.id);
+          void saveAcknowledgedMissedTaskIds(todayYmd, Array.from(next));
+          return next;
+        });
+      },
+    });
   }, []);
 
   const handleToggleCompleted = useCallback(async (item: ItemResponse, nextCompleted: boolean) => {
@@ -815,6 +847,11 @@ export function HomeScreen({ navigation }: Props): React.JSX.Element {
               setZoomTarget({ title: item.title, source });
             }
           }}
+          onStartTimer={
+            item.item_type === "task" && item.time_limit_minutes
+              ? () => setTimerTask(item)
+              : undefined
+          }
           onExportIcs={() => void handleExportIcs(item)}
           onOpenCancelUrl={() => void handleOpenCancelUrl(item)}
           onToggleCanceled={(nextVal) => void handleToggleCanceled(item, nextVal)}
@@ -1135,7 +1172,10 @@ export function HomeScreen({ navigation }: Props): React.JSX.Element {
             }
           >
             {analytics ? (
-              <AnalyticsView analytics={analytics} />
+              <AnalyticsView
+                analytics={analytics}
+                onPressItemId={(id) => navigation.navigate("ItemDetail", { itemId: id })}
+              />
             ) : (
               <View style={styles.emptyBox}>
                 <Text style={styles.emptyTitle}>Analytics unavailable</Text>
@@ -1167,6 +1207,7 @@ export function HomeScreen({ navigation }: Props): React.JSX.Element {
                 events={eventItems}
                 imageSources={imageSources}
                 missedTaskReasons={analytics?.missed_task_reasons}
+                acknowledgedMissedIds={acknowledgedMissedIds}
                 selectionMode={selectionMode}
                 selectedIds={selectedIds}
                 onPressItem={(item) => {
@@ -1181,6 +1222,8 @@ export function HomeScreen({ navigation }: Props): React.JSX.Element {
                   setZoomTarget({ title: item.title, source })
                 }
                 onToggleCompleted={(item, nextVal) => void handleToggleCompleted(item, nextVal)}
+                onAcknowledgeMissed={handleAcknowledgeMissed}
+                onStartTimer={(task) => setTimerTask(task)}
                 onClearDone={(doneItems) => confirmClearDoneTasks(doneItems)}
               />
             )}
@@ -1378,6 +1421,22 @@ export function HomeScreen({ navigation }: Props): React.JSX.Element {
         targetRect={spotlightRect}
         onStepChange={handleTutorialStepChange}
         onComplete={handleCompleteTutorial}
+      />
+
+      <FocusTimerModal
+        visible={timerTask !== null}
+        task={timerTask}
+        onCompleteTask={(task, finishedEarly) => {
+          setTimerTask(null);
+          void handleToggleCompleted(task, true);
+          setToast({
+            message: finishedEarly
+              ? `Finished "${task.title}" early — marked Done!`
+              : `Time's up! "${task.title}" marked Done!`,
+            icon: "checkmark-circle",
+          });
+        }}
+        onClose={() => setTimerTask(null)}
       />
 
       <ConfirmModal

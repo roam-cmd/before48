@@ -338,3 +338,28 @@ async def test_batch_create_and_recurring_cycle_helper(test_app: FastAPI) -> Non
         assert body["total"] == 2
         assert len(body["items"]) == 2
         assert body["items"][0]["title"] == "Do the pre-stretches"
+        assert body["items"][0]["alert_lead_hours"] == 48
+
+        created_ids = [item["id"] for item in body["items"]]
+        del_resp = await client.post(
+            "/api/v1/items/bulk-delete",
+            headers=DEVICE_A,
+            json={"item_ids": created_ids},
+        )
+        assert del_resp.status_code == 200
+        assert del_resp.json()["deleted_count"] == 2
+
+        kill_resp = await client.post(
+            "/api/v1/items",
+            headers=DEVICE_A,
+            json={
+                "item_type": "kill_switch",
+                "title": "Cloud Pro Trial",
+                "timezone": "Asia/Singapore",
+                "is_all_day": True,
+                "charge_date": "2027-01-15T09:00:00+08:00",
+                "alert_lead_hours": 168,
+            },
+        )
+        assert kill_resp.status_code == 201
+        assert kill_resp.json()["alert_lead_hours"] == 168

@@ -103,6 +103,11 @@ export function parseItemResponse(raw: unknown): ItemResponse {
     is_canceled: expectBoolean(raw, "is_canceled"),
     is_completed: expectBoolean(raw, "is_completed"),
     linked_event_id: expectNullableString(raw, "linked_event_id"),
+    linked_task_id:
+      "linked_task_id" in raw ? expectNullableString(raw, "linked_task_id") : null,
+    deadline_at: "deadline_at" in raw ? expectNullableString(raw, "deadline_at") : null,
+    time_limit_minutes:
+      typeof raw.time_limit_minutes === "number" ? raw.time_limit_minutes : null,
     repeat_frequency: expectRepeatFrequency(raw, "repeat_frequency"),
     repeat_interval: expectNumber(raw, "repeat_interval"),
     repeat_until: expectNullableString(raw, "repeat_until"),

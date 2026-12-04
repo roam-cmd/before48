@@ -3,6 +3,8 @@ import * as SQLite from "expo-sqlite";
 
 import type {
   AnalyticsResponse,
+  DayActivityDetail,
+  DayActivityItem,
   HeatmapDay,
   ItemCreateRequest,
   ItemListResponse,
@@ -32,6 +34,9 @@ interface ItemRow {
   is_canceled: number;
   is_completed: number;
   linked_event_id: string | null;
+  linked_task_id?: string | null;
+  deadline_at?: string | null;
+  time_limit_minutes?: number | null;
   repeat_frequency: string;
   repeat_interval: number;
   repeat_until: string | null;
@@ -47,6 +52,7 @@ interface CompletionRow {
 interface AnalyticsItemRow {
   id: string;
   item_type: string;
+  title: string;
   event_start: string | null;
   is_canceled: number;
   is_completed: number;
@@ -86,6 +92,9 @@ async function getDb(): Promise<SQLite.SQLiteDatabase> {
           is_canceled INTEGER NOT NULL DEFAULT 0,
           is_completed INTEGER NOT NULL DEFAULT 0,
           linked_event_id TEXT,
+          linked_task_id TEXT,
+          deadline_at TEXT,
+          time_limit_minutes INTEGER,
           repeat_frequency TEXT NOT NULL DEFAULT 'none',
           repeat_interval INTEGER NOT NULL DEFAULT 1,
           repeat_until TEXT,
@@ -110,6 +119,17 @@ async function getDb(): Promise<SQLite.SQLiteDatabase> {
         );
       } catch {
         // Column already exists on upgraded local databases.
+      }
+      for (const ddl of [
+        "ALTER TABLE captured_items ADD COLUMN linked_task_id TEXT",
+        "ALTER TABLE captured_items ADD COLUMN deadline_at TEXT",
+        "ALTER TABLE captured_items ADD COLUMN time_limit_minutes INTEGER",
+      ]) {
+        try {
+          await db.execAsync(ddl);
+        } catch {
+          // Column already exists on upgraded local databases.
+        }
       }
       return db;
     })();
@@ -138,6 +158,12 @@ function rowToItemResponse(row: ItemRow): ItemResponse {
     is_canceled: row.is_canceled === 1,
     is_completed: row.is_completed === 1,
     linked_event_id: row.linked_event_id,
+    linked_task_id: row.linked_task_id ?? null,
+    deadline_at: row.deadline_at ?? null,
+    time_limit_minutes:
+      typeof row.time_limit_minutes === "number" && row.time_limit_minutes > 0
+        ? row.time_limit_minutes
+        : null,
     repeat_frequency: row.repeat_frequency as RepeatFrequency,
     repeat_interval: row.repeat_interval,
     repeat_until: row.repeat_until,
@@ -351,6 +377,17 @@ function buildNewRow(
     is_canceled: payload.is_canceled ?? false,
     is_completed: payload.is_completed ?? false,
     linked_event_id: payload.item_type === "task" ? payload.linked_event_id ?? null : null,
+    linked_task_id:
+      payload.item_type === "task" && !payload.linked_event_id
+        ? payload.linked_task_id ?? null
+        : null,
+    deadline_at: payload.item_type === "task" ? payload.deadline_at ?? null : null,
+    time_limit_minutes:
+      payload.item_type === "task" &&
+      typeof payload.time_limit_minutes === "number" &&
+      payload.time_limit_minutes >= 1
+        ? Math.min(1440, Math.round(payload.time_limit_minutes))
+        : null,
     repeat_frequency: repeatFreq,
     repeat_interval: repeatInterval,
     repeat_until: repeatUntil,
@@ -365,9 +402,10 @@ async function insertItemRow(db: SQLite.SQLiteDatabase, item: ItemResponse): Pro
       id, item_type, title, timezone, provider_used, is_all_day,
       event_start, event_end, venue, notes, charge_date, cancel_url,
       alert_lead_hours, is_canceled, is_completed, linked_event_id,
+      linked_task_id, deadline_at, time_limit_minutes,
       repeat_frequency, repeat_interval, repeat_until,
       created_at, updated_at
-    ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
+    ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
     item.id,
     item.item_type,
     item.title,
@@ -384,6 +422,9 @@ async function insertItemRow(db: SQLite.SQLiteDatabase, item: ItemResponse): Pro
     item.is_canceled ? 1 : 0,
     item.is_completed ? 1 : 0,
     item.linked_event_id,
+    item.linked_task_id,
+    item.deadline_at,
+    item.time_limit_minutes,
     item.repeat_frequency,
     item.repeat_interval,
     item.repeat_until,
@@ -503,7 +544,33 @@ export async function dbUpdateItem(
       nextType === "task"
         ? payload.linked_event_id !== undefined
           ? payload.linked_event_id
-          : current.linked_event_id
+          : payload.linked_task_id
+            ? null
+            : current.linked_event_id
+        : null,
+    linked_task_id:
+      nextType === "task"
+        ? payload.linked_task_id !== undefined
+          ? payload.linked_task_id === itemId
+            ? null
+            : payload.linked_task_id
+          : payload.linked_event_id
+            ? null
+            : current.linked_task_id
+        : null,
+    deadline_at:
+      nextType === "task"
+        ? payload.deadline_at !== undefined
+          ? payload.deadline_at
+          : current.deadline_at
+        : null,
+    time_limit_minutes:
+      nextType === "task"
+        ? payload.time_limit_minutes !== undefined
+          ? typeof payload.time_limit_minutes === "number" && payload.time_limit_minutes >= 1
+            ? Math.min(1440, Math.round(payload.time_limit_minutes))
+            : null
+          : current.time_limit_minutes
         : null,
     repeat_frequency: nextRepeatFreq,
     repeat_interval: nextRepeatInterval,
@@ -516,7 +583,8 @@ export async function dbUpdateItem(
       item_type = ?, title = ?, timezone = ?, is_all_day = ?,
       event_start = ?, event_end = ?, venue = ?, notes = ?,
       charge_date = ?, cancel_url = ?, alert_lead_hours = ?, is_canceled = ?, is_completed = ?,
-      linked_event_id = ?, repeat_frequency = ?, repeat_interval = ?,
+      linked_event_id = ?, linked_task_id = ?, deadline_at = ?, time_limit_minutes = ?,
+      repeat_frequency = ?, repeat_interval = ?,
       repeat_until = ?, updated_at = ?
     WHERE id = ?`,
     updated.item_type,
@@ -533,6 +601,9 @@ export async function dbUpdateItem(
     updated.is_canceled ? 1 : 0,
     updated.is_completed ? 1 : 0,
     updated.linked_event_id,
+    updated.linked_task_id,
+    updated.deadline_at,
+    updated.time_limit_minutes,
     updated.repeat_frequency,
     updated.repeat_interval,
     updated.repeat_until,
@@ -569,6 +640,10 @@ export async function dbDeleteItem(itemId: string): Promise<void> {
       "UPDATE captured_items SET linked_event_id = NULL WHERE linked_event_id = ?",
       itemId,
     );
+    await db.runAsync(
+      "UPDATE captured_items SET linked_task_id = NULL WHERE linked_task_id = ?",
+      itemId,
+    );
     await db.runAsync("DELETE FROM task_completions WHERE item_id = ?", itemId);
     await db.runAsync("DELETE FROM captured_items WHERE id = ?", itemId);
   });
@@ -583,6 +658,10 @@ export async function dbDeleteItemsBulk(itemIds: string[]): Promise<{ deleted_co
     for (const itemId of itemIds) {
       await db.runAsync(
         "UPDATE captured_items SET linked_event_id = NULL WHERE linked_event_id = ?",
+        itemId,
+      );
+      await db.runAsync(
+        "UPDATE captured_items SET linked_task_id = NULL WHERE linked_task_id = ?",
         itemId,
       );
       await db.runAsync("DELETE FROM task_completions WHERE item_id = ?", itemId);
@@ -629,7 +708,7 @@ export async function dbGetAnalytics(): Promise<AnalyticsResponse> {
   const db = await getDb();
   const [itemRows, compRows] = await Promise.all([
     db.getAllAsync<AnalyticsItemRow>(
-      `SELECT id, item_type, event_start, is_canceled, is_completed,
+      `SELECT id, item_type, title, event_start, is_canceled, is_completed,
               repeat_frequency, repeat_interval, repeat_until, created_at
        FROM captured_items`,
     ),
@@ -679,6 +758,27 @@ export async function dbGetAnalytics(): Promise<AnalyticsResponse> {
 
   const missedByDate = new Map<string, number>();
   const missedTaskReasons: Record<string, string> = {};
+  const dayDetails: Record<string, DayActivityDetail> = {};
+  const itemMetaById = new Map<string, DayActivityItem>();
+  for (const row of itemRows) {
+    itemMetaById.set(row.id, {
+      id: row.id,
+      title: row.title,
+      item_type: row.item_type as ItemType,
+    });
+  }
+  const ensureDayDetail = (key: string): DayActivityDetail => {
+    if (!dayDetails[key]) {
+      dayDetails[key] = { done: [], missed: [] };
+    }
+    return dayDetails[key];
+  };
+  for (const row of compRows) {
+    const meta = itemMetaById.get(row.item_id);
+    if (meta) {
+      ensureDayDetail(row.completed_date).done.push(meta);
+    }
+  }
 
   const nowMs = now.getTime();
   let upcomingEventsCount = 0;
@@ -801,6 +901,11 @@ export async function dbGetAnalytics(): Promise<AnalyticsResponse> {
 
       if (wasDue) {
         missedByDate.set(key, (missedByDate.get(key) ?? 0) + 1);
+        ensureDayDetail(key).missed.push({
+          id: item.id,
+          title: item.title,
+          item_type: "task",
+        });
       }
     }
   }
@@ -847,6 +952,7 @@ export async function dbGetAnalytics(): Promise<AnalyticsResponse> {
     missed_this_week: missed7,
     weekly_completion_rate: weeklyCompletionRate,
     missed_task_reasons: missedTaskReasons,
+    day_details: dayDetails,
     heatmap,
     weekly_bars: weeklyBars,
   };

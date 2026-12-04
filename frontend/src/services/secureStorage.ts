@@ -8,6 +8,7 @@ const OPENROUTER_KEY = "dropdate_openrouter_key";
 const API_BASE_URL_OVERRIDE_KEY = "dropdate_api_base_url_override";
 const NOTIFICATION_MAP_KEY = "dropdate_notification_ids";
 const TUTORIAL_COMPLETED_KEY = "dropdate_tutorial_completed";
+const ACK_MISSED_TASKS_KEY = "dropdate_ack_missed_tasks";
 
 const DEFAULT_API_BASE_URL = "http://10.0.2.2:8000";
 
@@ -171,4 +172,39 @@ export async function setTutorialCompleted(completed: boolean): Promise<void> {
   } else {
     await SecureStore.deleteItemAsync(TUTORIAL_COMPLETED_KEY);
   }
+}
+
+export async function getAcknowledgedMissedTaskIds(todayYmd: string): Promise<string[]> {
+  const raw = await SecureStore.getItemAsync(ACK_MISSED_TASKS_KEY);
+  if (!raw) {
+    return [];
+  }
+  try {
+    const parsed: unknown = JSON.parse(raw);
+    if (
+      typeof parsed === "object" &&
+      parsed !== null &&
+      "date" in parsed &&
+      "ids" in parsed &&
+      (parsed as { date: unknown }).date === todayYmd &&
+      Array.isArray((parsed as { ids: unknown }).ids)
+    ) {
+      return (parsed as { ids: unknown[] }).ids.filter(
+        (id): id is string => typeof id === "string" && id.length > 0,
+      );
+    }
+  } catch {
+    // Ignore malformed cache.
+  }
+  return [];
+}
+
+export async function saveAcknowledgedMissedTaskIds(
+  todayYmd: string,
+  ids: string[],
+): Promise<void> {
+  await SecureStore.setItemAsync(
+    ACK_MISSED_TASKS_KEY,
+    JSON.stringify({ date: todayYmd, ids }),
+  );
 }

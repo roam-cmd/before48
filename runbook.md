@@ -122,6 +122,7 @@ npx eas-cli build -p android --profile production   # Production .apk (channel: 
 ```
 
 ### Push Over-The-Air (OTA) Updates (Notifies Users on App Open)
+Before running `eas-cli update`, edit `expo.extra.releaseLabel` and `expo.extra.releaseNotes` in `frontend/app.json` so users see **"What's New"** in the update modal (keep `expo.version` unchanged for JS-only OTAs so existing APKs receive it):
 ```bash
 cd frontend
 npx eas-cli update --branch preview --message "Describe your update"

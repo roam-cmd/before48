@@ -189,6 +189,14 @@ class ItemRepository:
             for child in self.session.exec(linked_stmt).all():
                 child.linked_event_id = None
                 self.session.add(child)
+        elif item.item_type == ItemType.TASK:
+            linked_task_stmt = select(CapturedItem).where(
+                CapturedItem.device_id == item.device_id,
+                CapturedItem.linked_task_id == item.id,
+            )
+            for child in self.session.exec(linked_task_stmt).all():
+                child.linked_task_id = None
+                self.session.add(child)
         comp_stmt = select(TaskCompletion).where(
             TaskCompletion.device_id == item.device_id,
             TaskCompletion.item_id == item.id,
@@ -197,3 +205,44 @@ class ItemRepository:
             self.session.delete(comp)
         self.session.delete(item)
         self.session.commit()
+
+    def delete_many_by_ids(self, device_id: str, item_ids: list[uuid.UUID]) -> int:
+        rows = list(
+            self.session.exec(
+                select(CapturedItem).where(
+                    CapturedItem.device_id == device_id,
+                    CapturedItem.id.in_(item_ids),  # type: ignore[union-attr]
+                )
+            ).all()
+        )
+        if not rows:
+            return 0
+        deleted_ids = [row.id for row in rows]
+        event_ids = [row.id for row in rows if row.item_type == ItemType.EVENT]
+        if event_ids:
+            linked_stmt = select(CapturedItem).where(
+                CapturedItem.device_id == device_id,
+                CapturedItem.linked_event_id.in_(event_ids),  # type: ignore[union-attr]
+            )
+            for child in self.session.exec(linked_stmt).all():
+                child.linked_event_id = None
+                self.session.add(child)
+        task_ids = [row.id for row in rows if row.item_type == ItemType.TASK]
+        if task_ids:
+            linked_task_stmt = select(CapturedItem).where(
+                CapturedItem.device_id == device_id,
+                CapturedItem.linked_task_id.in_(task_ids),  # type: ignore[union-attr]
+            )
+            for child in self.session.exec(linked_task_stmt).all():
+                child.linked_task_id = None
+                self.session.add(child)
+        comp_stmt = select(TaskCompletion).where(
+            TaskCompletion.device_id == device_id,
+            TaskCompletion.item_id.in_(deleted_ids),  # type: ignore[union-attr]
+        )
+        for comp in self.session.exec(comp_stmt).all():
+            self.session.delete(comp)
+        for row in rows:
+            self.session.delete(row)
+        self.session.commit()
+        return len(rows)

@@ -6,6 +6,7 @@ import {
   computeDailyTasksSummarySchedule,
   computeEventReminderSchedule,
   computeKillSwitchSchedule,
+  computeTaskDeadlineSchedule,
   formatLeadTimeLabel,
 } from "./notificationLogic";
 import { getNotificationMap, setScheduledNotificationId } from "./secureStorage";
@@ -129,6 +130,39 @@ export async function syncItemNotification(
     }
   }
 
+  if (item.item_type === "task") {
+    const deadlinePlan = computeTaskDeadlineSchedule(item, new Date());
+    if (deadlinePlan.kind === "none" || deadlinePlan.kind === "past_due") {
+      return deadlinePlan.kind;
+    }
+    const granted = await requestNotificationPermission();
+    if (!granted) {
+      return "permission_denied";
+    }
+    const isUrgent = deadlinePlan.kind === "urgent";
+    try {
+      const notificationId = await Notifications.scheduleNotificationAsync({
+        content: {
+          title: isUrgent
+            ? `Deadline Soon: ${item.title}`
+            : `Task Deadline (24h): ${item.title}`,
+          body: "Tap to open the task or start its focus timer.",
+          data: { itemId: item.id },
+          sound: true,
+        },
+        trigger: {
+          type: Notifications.SchedulableTriggerInputTypes.DATE,
+          date: deadlinePlan.triggerAt,
+          channelId: DAILY_TASK_CHANNEL_ID,
+        },
+      });
+      await setScheduledNotificationId(item.id, notificationId);
+      return isUrgent ? "urgent" : "scheduled_48h";
+    } catch {
+      return "permission_denied";
+    }
+  }
+
   const plan = computeKillSwitchSchedule(item, new Date());
   if (plan.kind === "none" || plan.kind === "past_due") {
     return plan.kind;
@@ -201,4 +235,39 @@ export async function syncDailyTasksReminder(items: ItemResponse[]): Promise<voi
   } catch {
     // Non-blocking in Expo Go.
   }
+}
+
+export async function scheduleFocusTimerNotification(
+  taskId: string,
+  taskTitle: string,
+  endsAt: Date,
+): Promise<void> {
+  const timerKey = `timer_${taskId}`;
+  await cancelItemNotification(timerKey);
+  const granted = await getNotificationPermissionGranted();
+  if (!granted) {
+    return;
+  }
+  try {
+    const notificationId = await Notifications.scheduleNotificationAsync({
+      content: {
+        title: `Time's Up: ${taskTitle}`,
+        body: "Your task timer finished and has been marked Done.",
+        data: { itemId: taskId },
+        sound: true,
+      },
+      trigger: {
+        type: Notifications.SchedulableTriggerInputTypes.DATE,
+        date: endsAt,
+        channelId: DAILY_TASK_CHANNEL_ID,
+      },
+    });
+    await setScheduledNotificationId(timerKey, notificationId);
+  } catch {
+    // Non-blocking in Expo Go.
+  }
+}
+
+export async function cancelFocusTimerNotification(taskId: string): Promise<void> {
+  await cancelItemNotification(`timer_${taskId}`);
 }

@@ -12,6 +12,10 @@ interface SwipeableTaskCardProps {
   imageSource: ProofImageSource | null;
   selectionMode?: boolean;
   selected?: boolean;
+  swipeLeftLabel?: string;
+  swipeLeftColor?: string;
+  onSwipeLeft?: () => void;
+  onStartTimer?: () => void;
   onPressCard: () => void;
   onLongPress?: () => void;
   onPressThumb: () => void;
@@ -26,6 +30,10 @@ export function SwipeableTaskCard({
   imageSource,
   selectionMode = false,
   selected = false,
+  swipeLeftLabel = "Done",
+  swipeLeftColor = COLORS.doneGreen,
+  onSwipeLeft,
+  onStartTimer,
   onPressCard,
   onLongPress,
   onPressThumb,
@@ -38,6 +46,8 @@ export function SwipeableTaskCard({
   selectionModeRef.current = selectionMode;
   const onToggleRef = useRef(onToggleCompleted);
   onToggleRef.current = onToggleCompleted;
+  const onSwipeLeftRef = useRef(onSwipeLeft);
+  onSwipeLeftRef.current = onSwipeLeft;
 
   const snapBack = () => {
     Animated.spring(translateX, {
@@ -79,7 +89,11 @@ export function SwipeableTaskCard({
             : gesture.dx <= -SWIPE_TRIGGER_PX;
           snapBack();
           if (triggered) {
-            onToggleRef.current(!isCompletedRef.current);
+            if (!isCompletedRef.current && onSwipeLeftRef.current) {
+              onSwipeLeftRef.current();
+            } else {
+              onToggleRef.current(!isCompletedRef.current);
+            }
           }
         },
         onPanResponderTerminate: () => {
@@ -94,7 +108,9 @@ export function SwipeableTaskCard({
       <View
         style={[
           styles.backdrop,
-          item.is_completed ? styles.backdropUndo : styles.backdropDone,
+          item.is_completed
+            ? styles.backdropUndo
+            : [styles.backdropDone, { backgroundColor: swipeLeftColor }],
         ]}
       >
         {item.is_completed ? (
@@ -104,8 +120,12 @@ export function SwipeableTaskCard({
           </View>
         ) : (
           <View style={styles.actionLabelRow}>
-            <Text style={styles.actionText}>Done</Text>
-            <Ionicons name="checkmark-circle" size={18} color={COLORS.white} />
+            <Text style={styles.actionText}>{swipeLeftLabel}</Text>
+            <Ionicons
+              name={onSwipeLeft ? "arrow-down-circle" : "checkmark-circle"}
+              size={18}
+              color={COLORS.white}
+            />
           </View>
         )}
       </View>
@@ -124,6 +144,7 @@ export function SwipeableTaskCard({
           onPressCard={onPressCard}
           onLongPress={onLongPress}
           onPressThumb={onPressThumb}
+          onStartTimer={onStartTimer}
           onExportIcs={() => undefined}
           onOpenCancelUrl={() => undefined}
           onToggleCanceled={() => undefined}

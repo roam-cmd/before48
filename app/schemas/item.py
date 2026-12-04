@@ -30,9 +30,13 @@ class ItemResponse(BaseModel):
     notes: str | None
     charge_date: datetime | None
     cancel_url: str | None
+    alert_lead_hours: int
     is_canceled: bool
     is_completed: bool
     linked_event_id: uuid.UUID | None
+    linked_task_id: uuid.UUID | None
+    deadline_at: datetime | None
+    time_limit_minutes: int | None
     repeat_frequency: RepeatFrequency
     repeat_interval: int
     repeat_until: datetime | None
@@ -54,9 +58,13 @@ class ItemResponse(BaseModel):
             notes=item.notes,
             charge_date=_ensure_utc_if_naive(item.charge_date),
             cancel_url=item.cancel_url,
+            alert_lead_hours=item.alert_lead_hours,
             is_canceled=item.is_canceled,
             is_completed=item.is_completed,
             linked_event_id=item.linked_event_id,
+            linked_task_id=item.linked_task_id,
+            deadline_at=_ensure_utc_if_naive(item.deadline_at),
+            time_limit_minutes=item.time_limit_minutes,
             repeat_frequency=item.repeat_frequency,
             repeat_interval=item.repeat_interval,
             repeat_until=_ensure_utc_if_naive(item.repeat_until),
@@ -87,9 +95,13 @@ class ItemCreateRequest(BaseModel):
     notes: str | None = Field(default=None, max_length=2000)
     charge_date: datetime | None = None
     cancel_url: str | None = Field(default=None, max_length=1000)
+    alert_lead_hours: int = Field(default=48, ge=1, le=2160)
     is_canceled: bool = False
     is_completed: bool = False
     linked_event_id: uuid.UUID | None = None
+    linked_task_id: uuid.UUID | None = None
+    deadline_at: datetime | None = None
+    time_limit_minutes: int | None = Field(default=None, ge=1, le=1440)
     repeat_frequency: RepeatFrequency = RepeatFrequency.NONE
     repeat_interval: int = Field(default=1, ge=1, le=365)
     repeat_until: datetime | None = None
@@ -111,6 +123,20 @@ class ExtractPreviewResponse(BaseModel):
     timezone: str
 
 
+class ItemBulkDeleteRequest(BaseModel):
+    """Bulk delete payload for removing multiple device-scoped items at once."""
+
+    model_config = ConfigDict(extra="forbid")
+
+    item_ids: list[uuid.UUID] = Field(min_length=1, max_length=200)
+
+
+class ItemBulkDeleteResponse(BaseModel):
+    """Summary of how many items were deleted in a bulk delete."""
+
+    deleted_count: int
+
+
 class ItemUpdateRequest(BaseModel):
     """Partial update payload supporting inline edits and Event <-> Kill Switch switching."""
 
@@ -126,9 +152,13 @@ class ItemUpdateRequest(BaseModel):
     notes: str | None = Field(default=None, max_length=2000)
     charge_date: datetime | None = None
     cancel_url: str | None = Field(default=None, max_length=1000)
+    alert_lead_hours: int | None = Field(default=None, ge=1, le=2160)
     is_canceled: bool | None = None
     is_completed: bool | None = None
     linked_event_id: uuid.UUID | None = None
+    linked_task_id: uuid.UUID | None = None
+    deadline_at: datetime | None = None
+    time_limit_minutes: int | None = Field(default=None, ge=1, le=1440)
     repeat_frequency: RepeatFrequency | None = None
     repeat_interval: int | None = Field(default=None, ge=1, le=365)
     repeat_until: datetime | None = None

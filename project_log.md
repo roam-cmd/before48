@@ -329,3 +329,74 @@
 - `uv run ruff check . && uv run pytest -v` — 0 errors, 24/24 tests passed
 - `cd frontend && npm run typecheck && npm run lint && npm test` — 0 errors, 17/17 Vitest tests passed
 - `cd frontend && npx expo export --platform android` — bundled cleanly (1538 modules)
+
+---
+
+## 2026-12-03 — Themed Modals & Toasts, Multi-Select Bulk Actions, Custom Kill Switch Timing & Event/Daily Notifications
+
+### What Changed
+- **Themed Modals & Toasts (`ConfirmModal.tsx`, `ToastBanner.tsx`):**
+  - Replaced all stock Android `Alert.alert` dialogs across `HomeScreen.tsx`, `ItemDetailScreen.tsx`, and `SettingsScreen.tsx` with dark-teal themed `ConfirmModal` dialogs matching the app palette (`#040D12 / #183D3D / #5C8374 / #93B1A6`).
+  - Added confirmations for **Save Changes** (edit mode), **Discard Unsaved Changes** (intercepting back navigation when dirty), **Delete Item**, **Bulk Delete**, **Clear Done Tasks**, **Save API Keys**, and **Replay App Tutorial**.
+  - Added floating `ToastBanner` with **Undo** support for quick actions (swiping tasks Done, toggling Kill Switch canceled, exporting `.ics`, bulk operations).
+- **Multi-Select & Bulk Convenience (`HomeScreen.tsx`, `ItemCard.tsx`, `SwipeableTaskCard.tsx`, `TaskTimelineView.tsx`, `localDb.ts`, `app/routers/items.py`):**
+  - Added long-press and header Select icon to enter **Selection Mode** on Events, Tasks, and Kill Switches, with a floating action bar for **Select All / Deselect All**, **Mark Done** (Tasks), and **Delete (N)**.
+  - Added a one-tap **Clear Done** button on the Tasks Done section header.
+  - Added `dbDeleteItemsBulk` (SQLite) and `POST /api/v1/items/bulk-delete` (FastAPI).
+- **Customizable Kill Switch Timing + Daily Task & Event Notifications (`notificationLogic.ts`, `notificationService.ts`, `ItemDetailScreen.tsx`, `0007_add_alert_lead_hours.py`):**
+  - Added `alert_lead_hours` (default `48`, up to 90 days) across SQLite (`localDb.ts`), PostgreSQL (`0007_add_alert_lead_hours.py`), and schemas; added preset pills (`24h`, `48h`, `3 Days`, `1 Week`, `2 Weeks`, `1 Month`) + custom days input on Kill Switches.
+  - Added **3-day-before Event reminders** (`computeEventReminderSchedule`) and a smart **6:00 PM summary notification** (6 hours before midnight reset) for incomplete Daily Tasks (`computeDailyTasksSummarySchedule` + `syncDailyTasksReminder`).
+
+### Verification
+- `uv run alembic upgrade head` — upgraded to `0007_add_alert_lead_hours`
+- `uv run ruff check . && uv run pytest -v` — 0 errors, 24/24 tests passed
+- `cd frontend && npm run typecheck && npm run lint && npm test` — 0 errors, 21/21 Vitest tests passed
+- `cd frontend && npx expo export --platform android` — bundled cleanly (1540 modules)
+
+---
+
+## 2026-12-03 — OTA Update "What's New" Release Notes & Metadata
+
+### What Changed
+- Added `expo.extra.releaseLabel` and `expo.extra.releaseNotes` in `frontend/app.json` (keeping `expo.version` unchanged for JS-only OTAs so `runtimeVersion` stays compatible with installed APKs).
+- Updated `frontend/src/services/updateService.ts` (`UpdateInfo`, `extractUpdateInfo`) to parse `releaseLabel`, `publishedAt`, and `releaseNotes` from `Updates.checkForUpdateAsync()`'s manifest.
+- Updated `frontend/src/components/UpdatePromptModal.tsx`, `frontend/App.tsx`, and `frontend/src/screens/SettingsScreen.tsx` to display the release label, publish date, and **"What's New"** bullet list before the user taps **Update Now**.
+- Documented the release-notes workflow in `runbook.md`.
+
+### Verification
+- `cd frontend && npm run typecheck && npm run lint && npm test` — 0 errors, 21/21 Vitest tests passed
+
+---
+
+## 2026-12-04 — Broken Chain "Swipe left to confirm" Flow
+
+### What Changed
+- Changed **MISSED · BROKEN CHAIN** swipe behavior in `TaskTimelineView.tsx`, `SwipeableTaskCard.tsx`, `HomeScreen.tsx`, and `secureStorage.ts`:
+  - Hint now reads **"Swipe left to confirm"** and swiping left reveals a sage **Confirm** backdrop instead of **Done**.
+  - Confirming acknowledges the missed cycle for today (persisted per local date in `expo-secure-store`) and moves the task directly into its normal active section (**Daily**, **Weekly**, **Monthly & Yearly**, **One-Time**, or **Linked to Events**) **without** marking it completed yet, with an **Undo** toast.
+  - Yesterday's missed analytics history remains intact.
+
+### Verification
+- `cd frontend && npm run typecheck && npm run lint && npm test` — 0 errors, 21/21 Vitest tests passed
+
+---
+
+## 2026-12-04 — Keyboard Visibility Fix, Task-to-Task Branches, Task Deadlines, Focus Timer & Heatmap Day Breakdown
+
+### What Changed
+- **Keyboard Visibility (`ItemDetailScreen.tsx`, `SettingsScreen.tsx`, `BatchReviewModal.tsx`):**
+  - Wrapped form views in `KeyboardAvoidingView` with `keyboardShouldPersistTaps="handled"` and auto-scroll on Notes focus (`scrollViewRef.scrollToEnd`) so the Android keyboard never covers typed notes.
+- **Task-to-Task Linking, Deadlines & Time Limits (`localDb.ts`, `0008_task_parent_deadline_limit.py`, `ItemDetailScreen.tsx`, `TaskTimelineView.tsx`, `ItemCard.tsx`):**
+  - Added `linked_task_id`, `deadline_at`, and `time_limit_minutes` across SQLite, PostgreSQL/Alembic (`0008_task_parent_deadline_limit`), Pydantic schemas, and TypeScript types.
+  - Tasks can now link to either an **Event** or another **Task**; child tasks render as nested sub-branches under their parent Task in `TaskTimelineView.tsx` (with cycle guards).
+  - Added optional **Deadline** picker on Tasks (`Due <date>` chip on cards + 24h local deadline reminder via `computeTaskDeadlineSchedule`).
+- **Focus Timer Modal (`FocusTimerModal.tsx`, `notificationService.ts`, `HomeScreen.tsx`):**
+  - Added optional **Time Limit** presets (`15m`, `30m`, `45m`, `60m`, `90m`, or custom minutes) on Tasks, a quick-play `30m ▶` button on `ItemCard.tsx`, and a **Start Timer** button in `ItemDetailScreen.tsx`.
+  - Built `FocusTimerModal.tsx` with SVG progress ring, wall-clock countdown (survives app background/screen lock + schedules OS alert), Pause/Resume, **Finish Early (Done)**, Stop, and automatic completion at `00:00`.
+- **Clickable Heatmap Day Breakdown (`AnalyticsView.tsx`, `localDb.ts`):**
+  - Populated `day_details` in `dbGetAnalytics()` and made the `"3 Dec · 5 done · 4 missed"` pill clickable, opening a **Day Breakdown Modal** listing completed and missed items for that date (tapping any row jumps straight to `ItemDetailScreen`).
+
+### Verification
+- `uv run ruff check . && uv run pytest -v` — 0 errors, 24/24 tests passed (including `0008` Alembic upgrade/downgrade test)
+- `cd frontend && npm run typecheck && npm run lint && npm test` — 0 errors, 21/21 Vitest tests passed
+- `cd frontend && npx expo export --platform android` — bundled cleanly (1541 modules)

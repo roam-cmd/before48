@@ -19,6 +19,9 @@ export interface ItemResponse {
   is_canceled: boolean;
   is_completed: boolean;
   linked_event_id: string | null;
+  linked_task_id: string | null;
+  deadline_at: string | null;
+  time_limit_minutes: number | null;
   repeat_frequency: RepeatFrequency;
   repeat_interval: number;
   repeat_until: string | null;
@@ -46,6 +49,9 @@ export interface ItemCreateRequest {
   is_canceled?: boolean;
   is_completed?: boolean;
   linked_event_id?: string | null;
+  linked_task_id?: string | null;
+  deadline_at?: string | null;
+  time_limit_minutes?: number | null;
   repeat_frequency?: RepeatFrequency;
   repeat_interval?: number;
   repeat_until?: string | null;
@@ -99,6 +105,9 @@ export interface ItemUpdateRequest {
   is_canceled?: boolean;
   is_completed?: boolean;
   linked_event_id?: string | null;
+  linked_task_id?: string | null;
+  deadline_at?: string | null;
+  time_limit_minutes?: number | null;
   repeat_frequency?: RepeatFrequency;
   repeat_interval?: number;
   repeat_until?: string | null;
@@ -137,6 +146,17 @@ export interface WeeklyBar {
   missed: number;
 }
 
+export interface DayActivityItem {
+  id: string;
+  title: string;
+  item_type: ItemType;
+}
+
+export interface DayActivityDetail {
+  done: DayActivityItem[];
+  missed: DayActivityItem[];
+}
+
 export interface AnalyticsResponse {
   done_today: number;
   total_tasks_completed: number;
@@ -146,6 +166,7 @@ export interface AnalyticsResponse {
   missed_this_week: number;
   weekly_completion_rate: number;
   missed_task_reasons: Record<string, string>;
+  day_details?: Record<string, DayActivityDetail>;
   heatmap: HeatmapDay[];
   weekly_bars: WeeklyBar[];
 }
