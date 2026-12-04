@@ -1,0 +1,78 @@
+{
+  "expo": {
+    "name": "Before48",
+    "slug": "drop-date",
+    "scheme": "before48",
+    "version": "1.0.0",
+    "runtimeVersion": {
+      "policy": "appVersion"
+    },
+    "updates": {
+      "url": "https://u.expo.dev/2b829575-2035-4233-b850-f51f75e23784",
+      "enabled": true,
+      "checkAutomatically": "NEVER",
+      "fallbackToCacheTimeout": 0
+    },
+    "orientation": "portrait",
+    "icon": "./assets/icon.png",
+    "userInterfaceStyle": "dark",
+    "ios": {
+      "supportsTablet": true
+    },
+    "android": {
+      "package": "com.before48.scheduler",
+      "permissions": [
+        "android.permission.CAMERA",
+        "android.permission.RECEIVE_BOOT_COMPLETED",
+        "android.permission.POST_NOTIFICATIONS",
+        "android.permission.VIBRATE",
+        "android.permission.RECORD_AUDIO"
+      ],
+      "adaptiveIcon": {
+        "backgroundColor": "#040D12",
+        "foregroundImage": "./assets/android-icon-foreground.png",
+        "backgroundImage": "./assets/android-icon-background.png",
+        "monochromeImage": "./assets/android-icon-monochrome.png"
+      },
+      "predictiveBackGestureEnabled": false
+    },
+    "web": {
+      "favicon": "./assets/favicon.png"
+    },
+    "plugins": [
+      "expo-secure-store",
+      [
+        "expo-image-picker",
+        {
+          "photosPermission": "Allow Before48 to access your screenshots so it can extract events, tasks, and free-trial deadlines.",
+          "cameraPermission": "Allow Before48 to use your camera to photograph schedules, flyers, and receipts."
+        }
+      ],
+      "expo-notifications",
+      "expo-sharing",
+      "expo-status-bar",
+      "@react-native-community/datetimepicker",
+      [
+        "expo-build-properties",
+        {
+          "android": {
+            "usesCleartextTraffic": true
+          }
+        }
+      ],
+      "expo-sqlite"
+    ],
+    "extra": {
+      "releaseLabel": "v1.0.6",
+      "releaseNotes": [
+        "Focus Timer now persists across backgrounding and low-RAM restarts with a pinned notification in your drawer",
+        "Added optional Cloud Account & Multi-Device Sync in Settings (while keeping 100% offline local mode and on-device AI keys)",
+        "Pull-to-refresh automatically syncs your latest events, tasks, and streaks across signed-in devices"
+      ],
+      "eas": {
+        "projectId": "2b829575-2035-4233-b850-f51f75e23784"
+      }
+    },
+    "owner": "roam-cmd"
+  }
+}

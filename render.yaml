@@ -1,0 +1,18 @@
+services:
+  - type: web
+    name: before48-api
+    runtime: docker
+    plan: free
+    rootDir: apps/api
+    dockerfilePath: ./Dockerfile
+    healthCheckPath: /api/v1/health
+    autoDeploy: true
+    envVars:
+      - key: DATABASE_URL
+        sync: false
+      - key: JWT_SECRET
+        generateValue: true
+      - key: JWT_EXPIRE_DAYS
+        value: "30"
+      - key: ALLOW_SERVER_KEY_FALLBACK
+        value: "false"

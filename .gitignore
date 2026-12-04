@@ -3,21 +3,26 @@
 .env.*
 !.env.example
 
-# Python / uv
+# Python / uv (root & apps/api)
 .venv/
+apps/api/.venv/
 __pycache__/
 *.py[cod]
 .pytest_cache/
 .ruff_cache/
+apps/api/.pytest_cache/
+apps/api/.ruff_cache/
 .agents
 
 # Local storage & test DBs
 uploads/
+apps/api/uploads/
 *.db
 *.sqlite3
 
-# Frontend / Expo
-frontend/node_modules/
-frontend/.expo/
-frontend/dist/
-frontend/android/
+# Mobile / Expo (apps/mobile)
+apps/mobile/node_modules/
+apps/mobile/.expo/
+apps/mobile/dist/
+apps/mobile/android/
+apps/mobile/ios/

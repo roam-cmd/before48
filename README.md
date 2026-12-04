@@ -1,11 +1,11 @@
 <p align="center">
-  <img src="frontend/assets/icon.png" width="110" alt="Before48: Scheduler Logo" />
+  <img src="apps/mobile/assets/icon.png" width="110" alt="Before48: Scheduler Logo" />
 </p>
 
 <h1 align="center">Before48: Scheduler</h1>
 
 <p align="center">
-  <strong>Turn messy screenshots, flyers, checklists, and free-trial emails into clean calendar events, tasks, and 48-hour cancel alerts, right on your Android phone.</strong>
+  <strong>Turn messy screenshots, flyers, checklists, and free-trial emails into clean calendar events, tasks, and 48-hour cancel alerts—right on your Android phone.</strong>
 </p>
 
 <p align="center">
@@ -19,62 +19,91 @@
 
 ---
 
-## Why I Built This
+## About
 
 I built **Before48: Scheduler** to replace my own messy, task-and-event-driven notes in Google Keep and forgotten screenshots sitting in my phone gallery: concert flyers, class schedules, daily habit checklists, and "your 7-day free trial ends next Tuesday" emails.
 
-Before48 is a fast, **100% standalone Android utility** designed to catch everything *before* the 48-hour cutoff:
+Before48 is a fast, **local-first Android utility** (with optional multi-device cloud sync) designed to catch everything *before* the 48-hour cutoff:
 
 - **Events → One-Tap `.ics` Export:** Snap a photo or upload a screenshot of a schedule or flyer (or add it manually) and export it straight into Google Calendar, Samsung Calendar, or Outlook.
-- **Free Trial / Renewal → Kill Switch:** Track upcoming subscription charges with an editable cancellation link and an automatic **48-hour local push alert** before you get billed.
-- **Sectioned, Swipeable Tasks & Habits:** Group tasks into *Linked to Events*, *Daily*, *Weekly*, *Monthly & Yearly*, and *One-Time*. Swipe left to mark Done, swipe right to undo. Recurring tasks automatically reappear on their next cycle while keeping your completion history.
+- **Free Trial / Renewal → Kill Switch:** Track upcoming subscription charges with an editable cancellation link and a customizable local push alert (48 hours by default) before you get billed.
+- **Sectioned, Swipeable Tasks, Sub-Tasks & Focus Timer:** Group tasks into *Missed · Broken Chain*, *Linked to Events*, *Daily*, *Weekly*, *Monthly & Yearly*, and *One-Time*. Swipe left to mark Done, swipe right to undo, or launch a **persistent Focus Timer** that stays pinned in your Android notification drawer even on low-RAM phones.
 - **Multi-Item AI Extraction (BYOK):** Upload a full checklist or multi-event schedule and review all detected items in one batch sheet before saving. Bring your own **Gemini**, **OpenAI**, or **OpenRouter** API key (stored strictly in Android Keystore)—or skip AI keys completely and use **Manual Mode** 100% offline.
-- **Progress Dashboard:** Feel your momentum with daily counts, streaks, a 12-week Mon–Sun activity heatmap, and a 7-day bar chart.
+- **Progress Dashboard:** Track daily completions, streaks, weekly completion rate, a 12-week Mon–Sun activity heatmap, and a 7-day **Done vs. Missed** bar chart.
+- **Optional Multi-Device Cloud Sync:** Works 100% offline out of the box with local SQLite, or sign in to a self-hosted `apps/api` server to sync events, tasks, and completion history across devices (BYOK AI keys always stay strictly on-device).
 
----
+### What's Currently Lacking
 
-## Architecture & Engineering Highlights
-
-- **100% On-Device Persistence (`expo-sqlite`):** All events, tasks, completion logs, and recurring cycle resets run locally on-device with zero server hosting required; screenshot proofs stay in private device storage.
-- **Zero-Key-Leakage BYOK Failover:** Vision API keys are stored exclusively in Android Keystore (`expo-secure-store`) and fail over automatically across **Gemini → OpenAI → OpenRouter** with strict structured JSON validation.
-- **Standards-Compliant `.ics` Generation:** Pure TypeScript RFC 5545 generator supporting timed events, all-day `VALUE=DATE` ranges, `RRULE` recurrences, escaping, and 75-octet line folding.
-- **Consent-Based OTA Updates (`expo-updates`):** Checks for updates on app launch and notifies the user with an **Update Now / Later** prompt—never silently restarting mid-session.
-- **Interactive SVG Spotlight Onboarding:** Measures live control coordinates (`measureInWindow`) to cut out glowing spotlights over navigation, capture, search, calendar, and API key controls.
-
----
-
-## What's Currently Lacking
-
-Before48 is intentionally lean, and there are a few things it does **not** have yet:
-
-- **No Cloud Sync or Multi-Device Backup:** Everything is stored locally on your phone's SQLite database and file storage. If you uninstall the app or switch phones, your data does not automatically sync to a cloud account.
-- **Android Only (No iOS Build Yet):** Although built with React Native / Expo, Before48 is currently configured, tested, and packaged specifically for Android (`.apk`). iOS support (Apple Developer provisioning, iOS notification/share testing) has not been set up yet.
-- **No Direct Two-Way Google/Apple Calendar API Sync:** Events export cleanly as standard `.ics` files rather than OAuth-linking directly to a cloud calendar.
-- **AI Extraction Requires Internet + Your Own API Key:** Manual entry, calendar, tasks, `.ics` export, and 48h local alerts work offline, while AI screenshot extraction requires an internet connection and your own BYOK provider key.
-
----
-
-## Setting Up or Building Your Own Copy
-
-Want to run Before48 locally, tweak the code, or build your own `.apk`? Check **[runbook.md](runbook.md)** for the complete copy-pasteable commands (dev startup, tests, linting, and EAS `.apk` / OTA build commands).
-
-### Can Someone With the Source Code Overwrite Existing Installed Apps?
-**No.** Having the public source code does **not** grant permission to push updates to or overwrite existing installations of Before48:
-
-- **OTA Updates (`expo-updates`)** are locked to the original owner's Expo account and `projectId`—nobody else can publish updates to installed copies.
-- **APK Updates** are cryptographically verified by Android—only builds signed with the original private Android Keystore can update an existing `com.before48.scheduler` install in place.
-
-**What you *can* do:** Fork or clone this repository, update `owner`, `extra.eas.projectId`, and `android.package` in [`frontend/app.json`](frontend/app.json), and build/distribute your own independent `.apk` under your own Expo account and signing key using [runbook.md](runbook.md).
+- **Android Only (No iOS Build Yet):** Configured, tested, and packaged specifically for Android (`.apk`). iOS provisioning and testing have not been set up yet.
+- **Self-Hosted Cloud Sync Only:** Multi-device sync requires pointing to your own hosted `apps/api` instance; there is no managed public cloud server included.
+- **No Direct Two-Way Google/Apple Calendar API Sync:** Events export as standard `.ics` files rather than OAuth-linking directly to a cloud calendar.
+- **AI Extraction Requires Internet + Your Own API Key:** Manual entry, calendar, tasks, `.ics` export, focus timer, and local alerts work offline; AI screenshot extraction requires internet + a BYOK provider key.
 
 ---
 
 ## Tech Stack
 
-- **Mobile App (Standalone):** React Native, TypeScript, Expo SDK 58, `expo-sqlite`, `expo-secure-store`, `expo-notifications`, `expo-sharing`, `expo-updates`, `react-native-svg`, `react-native-calendars`
-- **Optional Self-Hosted Backend (Included in Repo):** FastAPI (Python, `uv`, Pydantic v2), SQLModel, PostgreSQL, Alembic, Docker Compose + Nginx
+- **Mobile App (`apps/mobile/`):** React Native, TypeScript, Expo SDK 58, SQLite (`expo-sqlite`), Android Keystore (`expo-secure-store`), EAS Build & OTA Updates (`expo-updates`)
+- **Cloud Sync & Accounts API (`apps/api/`):** FastAPI (Python 3.12+, `uv`), Pydantic v2, SQLModel, PostgreSQL 16, Alembic
+- **Infrastructure & Testing:** Docker Compose, Nginx TLS reverse proxy, Vitest, ESLint, Pytest, Ruff
+
+---
+
+## Libraries Used
+
+### Mobile (`apps/mobile/`)
+| Library | Purpose |
+| :--- | :--- |
+| `expo` / `react-native` / `react` | Core Android app runtime and UI framework |
+| `@react-navigation/native` & `native-stack` | Native stack screen navigation |
+| `expo-sqlite` | Local-first on-device relational database (`captured_items`, `task_completions`, sync tombstones) |
+| `expo-secure-store` | Hardware-backed Android Keystore encryption for BYOK AI keys, JWT sessions, and active timer state |
+| `expo-notifications` | Local 48h Kill Switch alerts, 3-day Event reminders, daily reset summaries, and sticky Focus Timer drawer notifications |
+| `expo-updates` | Consent-based Over-The-Air (OTA) JS/UI updates with in-app "What's New" prompt |
+| `expo-image-picker` & `expo-file-system` | Camera capture, screenshot uploads, and private on-device proof image storage |
+| `expo-sharing` | One-tap sharing of generated `.ics` calendar files |
+| `expo-crypto` | UUID generation for offline-first records |
+| `react-native-svg` | Custom 12-week activity heatmap, Done vs. Missed bar chart, circular focus timer, and spotlight tutorial mask |
+| `react-native-calendars` | Dual-mode Events (multi-dot) and Tasks (4-color count badge) calendar views |
+| `@react-native-community/datetimepicker` | Native Android date and time pickers |
+| `@expo/vector-icons` | Ionicons icon set across navigation, cards, and modals |
+| `vitest` / `typescript` / `eslint` | Unit testing, strict typechecking, and linting |
+
+### Backend (`apps/api/`)
+| Library | Purpose |
+| :--- | :--- |
+| `fastapi` & `uvicorn` | Async HTTP API framework and ASGI server |
+| `sqlmodel` & `psycopg` | PostgreSQL ORM models and database driver |
+| `alembic` | Versioned database schema migrations |
+| `pydantic` & `pydantic-settings` | Strict 1:1 request/response contracts and environment config |
+| `httpx` | Async HTTP client for Vision LLM failover adapters |
+| `slowapi` | Per-endpoint request rate limiting |
+| `pytest` / `pytest-asyncio` / `ruff` | Backend test suite and linting |
+
+---
+
+## Startup & Setup
+
+For complete copy-pasteable commands (dev servers, Alembic migrations, Docker Compose, tests, EAS `.apk` builds, and OTA updates), see **[runbook.md](runbook.md)**.
+
+Quick start:
+```bash
+# Run the standalone mobile app (Expo)
+cd apps/mobile && npm install && npm run dev
+
+# Optional: Run the Cloud Sync & Accounts API (FastAPI)
+cd apps/api && uv sync && uv run uvicorn app.main:app --host 0.0.0.0 --port 8000 --reload
+```
+
+### Can Someone With the Source Code Overwrite Existing Installed Apps?
+**No.** Having the public source code does **not** grant permission to push updates to or overwrite existing installations of Before48:
+- **OTA Updates (`expo-updates`)** are locked to the original owner's Expo account and `projectId`.
+- **APK Updates** are cryptographically verified by Android—only builds signed with the original private Android Keystore can update an existing `com.before48.scheduler` install in place.
+
+**What you *can* do:** Fork or clone this repository, update `owner`, `extra.eas.projectId`, and `android.package` in [`apps/mobile/app.json`](apps/mobile/app.json), and build your own independent `.apk` following [runbook.md](runbook.md).
 
 ---
 
 ## License
 
-Licensed under the [MIT License](LICENSE).
+Licensed under the **[MIT License](LICENSE)**.

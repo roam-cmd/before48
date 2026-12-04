@@ -17,7 +17,7 @@ services:
       retries: 10
 
   backend:
-    build: .
+    build: ./apps/api
     container_name: drop-date-backend
     ports:
       - "8000:8000"
@@ -41,8 +41,8 @@ services:
     depends_on:
       - backend
     volumes:
-      - ./nginx/nginx.conf:/etc/nginx/nginx.conf:ro
-      - ./nginx/certs:/etc/nginx/certs:ro
+      - ./apps/api/nginx/nginx.conf:/etc/nginx/nginx.conf:ro
+      - ./apps/api/nginx/certs:/etc/nginx/certs:ro
 
 volumes:
   vessel:

@@ -435,3 +435,64 @@
 
 ### Verification
 - `cd frontend && npm run typecheck && npm run lint && npm test` — 0 errors, 21/21 Vitest tests passed
+
+---
+
+## 2026-12-04 — Monorepo Restructure (`apps/mobile` + `apps/api`) & Low-RAM Persistent Focus Timer
+
+### What Changed
+- **Monorepo Layout:**
+  - Moved `frontend/` → `apps/mobile/` and backend (`app/`, `tests/`, `alembic/`, `alembic.ini`, `pyproject.toml`, `uv.lock`, `Dockerfile`, `nginx/`) → `apps/api/`.
+  - Removed stale root `.venv`, `.pytest_cache`, `.ruff_cache`, `uploads` and created clean `apps/api/.venv` via `uv sync`.
+  - Updated `docker-compose.yml`, `.gitignore`, `README.md`, and `runbook.md` for `apps/mobile/` and `apps/api/` (ready for Phase 2 User Accounts + Multi-Device Cloud Sync later).
+- **Persistent Focus Timer + Sticky Android Notification Drawer:**
+  - Added `ActiveFocusTimer` persistence (`getActiveFocusTimer` / `saveActiveFocusTimer`) in `apps/mobile/src/services/secureStorage.ts` so active timers survive app backgrounding and Android low-RAM kills.
+  - Added silent ongoing Android notification channel (`focus-timer-ongoing`) and `showOngoingFocusTimerNotification` / `dismissOngoingFocusTimerNotification` in `apps/mobile/src/services/notificationService.ts` (`sticky: true`, `autoDismiss: false`, shows end time in notification drawer, tap returns to timer).
+  - Updated `FocusTimerModal.tsx` to hydrate from persisted timer state, keep running on minimize (`chevron-down` / hardware back), and clear on Stop / Finish Early / Auto-Finish.
+  - Updated `HomeScreen.tsx` and `App.tsx` to auto-complete timers that expired while killed in background, display a live floating **Focusing / Paused** timer bar at the top of `HomeScreen`, and route ongoing notification taps back to `Home`.
+
+### Verification
+- `cd apps/api && uv run ruff check . && uv run pytest -v` — 0 errors, 24/24 passed
+- `cd apps/mobile && npm run typecheck && npm run lint && npm test` — 0 errors, 21/21 passed
+- `docker compose config -q && docker compose --profile prod config -q` — OK
+
+---
+
+## 2026-12-04 — Phase 2: Optional User Accounts + Multi-Device Cloud Sync (v1.0.6 OTA Prep)
+
+### What Changed
+- **Backend (`apps/api/`):**
+  - Added `User` model (`app/models/user.py`), `user_id` & `deleted_at` tombstones on `CapturedItem` (`app/models/item.py`), `user_id` on `TaskCompletion` (`app/models/completion.py`), and Alembic migration `0009_add_users_and_cloud_sync.py`.
+  - Built stdlib PBKDF2-HMAC-SHA256 password hashing + HS256 JWT auth (`app/core/auth.py`, `app/schemas/auth.py`, `app/routers/auth.py`: `POST /api/v1/auth/register`, `POST /api/v1/auth/login`, `GET /api/v1/auth/me`).
+  - Built bidirectional multi-device sync (`app/schemas/sync.py`, `app/routers/sync.py`: `POST /api/v1/sync`) using `updated_at` last-write-wins, deletion tombstones, and completion history union.
+  - Added `JWT_SECRET` / `JWT_EXPIRE_DAYS` to `app/core/config.py` and `.env.example`, and unit tests in `tests/test_auth_and_sync.py`.
+- **Mobile (`apps/mobile/`):**
+  - Added `deleted_items` tombstone table, `dbExportSyncSnapshot`, and `dbApplySyncSnapshot` in `src/services/localDb.ts`.
+  - Added encrypted `CloudAuthSession` storage in `src/services/secureStorage.ts` and `src/services/syncService.ts`.
+  - Added optional **Cloud Account & Multi-Device Sync** UI in `src/screens/SettingsScreen.tsx` (Sign In / Create Account / Sync Now / Sign Out; AI keys stay strictly on-device) and background pull-to-refresh sync in `src/screens/HomeScreen.tsx`.
+  - Bumped `apps/mobile/app.json` `expo.extra.releaseLabel` to `v1.0.6` with user-facing `releaseNotes` (keeping `expo.version` unchanged for OTA compatibility).
+
+### Verification
+- `cd apps/api && uv run ruff check . && uv run pytest -v` — 0 errors, 26/26 passed
+- `cd apps/mobile && npm run typecheck && npm run lint && npm test` — 0 errors, 21/21 passed
+- `cd apps/mobile && npx expo export --platform android` — bundled cleanly
+
+
+---
+
+## 2026-12-04 — Render + Neon Free Cloud Deployment & Strong Password Safeguards
+
+### What Changed
+- **Render + Neon Free Cloud Sync Deployment:**
+  - Added root `render.yaml` Blueprint (`type: web`, `runtime: docker`, `plan: free`, `rootDir: apps/api`, `healthCheckPath: /api/v1/health`, auto-generated `JWT_SECRET`, `DATABASE_URL` prompt).
+  - Updated `apps/api/Dockerfile` to bind Uvicorn to `${PORT:-8000}` after running `alembic upgrade head`.
+  - Added `normalize_database_url()` in `apps/api/app/core/database.py` (shared with `apps/api/alembic/env.py`) to normalize `postgres://` / `postgresql://` URLs to `postgresql+psycopg://` and enabled `pool_pre_ping=True` + `pool_recycle=300` for Neon serverless auto-suspend resilience.
+  - Documented the step-by-step Render + Neon setup in `runbook.md`.
+- **Account Creation Password Safeguards (1:1 Backend + Mobile):**
+  - Backend (`apps/api/app/schemas/auth.py`, `apps/api/app/routers/auth.py`): Added `RegisterRequest` enforcing ≥8 characters, uppercase, lowercase, number, and special character on `POST /api/v1/auth/register`.
+  - Mobile (`apps/mobile/src/utils/passwordUtils.ts`, `apps/mobile/src/screens/SettingsScreen.tsx`, `apps/mobile/src/services/syncService.ts`): Added live 5-rule password strength checklist, **Confirm Password** input with instant match feedback, Show/Hide password toggle, and Pydantic 422 array error parsing.
+  - Added unit tests in `apps/api/tests/test_auth_and_sync.py` and `apps/mobile/src/utils/__tests__/passwordUtils.test.ts`.
+
+### Verification
+- `cd apps/api && uv run ruff check . && uv run pytest -v` — 0 errors, 28/28 passed
+- `cd apps/mobile && npm run typecheck && npm run lint && npm test` — 0 errors, 23/23 passed
