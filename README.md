@@ -9,9 +9,12 @@
 </p>
 
 <p align="center">
-  <a href="https://github.com"><img src="https://shields.io" alt="Download Latest Android APK" /></a>
-  <a href="LICENSE"><img src="https://shields.io" alt="MIT License" /></a>
+  <a href="https://github.com/roam-cmd/log-lens/releases/latest">
+    <img src="https://img.shields.io/badge/Download-Android%20APK-5C8374?style=for-the-badge&logo=android&logoColor=white" alt="Download Latest Android APK" /></a>
+  <a href="LICENSE">
+    <img src="https://img.shields.io/badge/License-MIT-183D3D?style=for-the-badge" alt="MIT License" /></a>
 </p>
+
 
 
 ---
