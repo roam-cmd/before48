@@ -61,8 +61,21 @@ import {
 type Props = NativeStackScreenProps<RootStackParamList, "ItemDetail">;
 type PickerTarget = "event_start" | "event_end" | "deadline_at" | "charge_date" | "repeat_until";
 type PickerMode = "date" | "time";
+type TaskTimingMode = "any_time" | "time_block" | "timer";
 
 const TIME_LIMIT_PRESETS = [15, 30, 45, 60, 90] as const;
+
+function deriveTaskTimingMode(
+  item: Pick<ItemResponse, "is_all_day" | "time_limit_minutes"> | null | undefined,
+): TaskTimingMode {
+  if (!item) {
+    return "any_time";
+  }
+  if (typeof item.time_limit_minutes === "number" && item.time_limit_minutes > 0) {
+    return "timer";
+  }
+  return item.is_all_day ? "any_time" : "time_block";
+}
 
 const REPEAT_OPTIONS: { key: RepeatFrequency; label: string }[] = [
   { key: "none", label: "None" },
@@ -109,7 +122,12 @@ export function ItemDetailScreen({ route, navigation }: Props): React.JSX.Elemen
     initialItem?.item_type ?? initialItemType ?? "event",
   );
   const [title, setTitle] = useState<string>(initialItem?.title ?? "");
-  const [isAllDay, setIsAllDay] = useState<boolean>(initialItem?.is_all_day ?? false);
+  const [isAllDay, setIsAllDay] = useState<boolean>(
+    initialItem ? initialItem.is_all_day : initialItemType === "task",
+  );
+  const [taskTimingMode, setTaskTimingMode] = useState<TaskTimingMode>(() =>
+    deriveTaskTimingMode(initialItem),
+  );
   const [eventStart, setEventStart] = useState<Date>(
     initialItem?.event_start ? new Date(initialItem.event_start) : defaultDate,
   );
@@ -176,6 +194,7 @@ export function ItemDetailScreen({ route, navigation }: Props): React.JSX.Elemen
     setItemType(loaded.item_type);
     setTitle(loaded.title);
     setIsAllDay(loaded.is_all_day);
+    setTaskTimingMode(deriveTaskTimingMode(loaded));
     setEventStart(loaded.event_start ? new Date(loaded.event_start) : new Date());
     setEventEnd(loaded.event_end ? new Date(loaded.event_end) : null);
     setVenue(loaded.venue ?? "");
@@ -266,6 +285,27 @@ export function ItemDetailScreen({ route, navigation }: Props): React.JSX.Elemen
     };
   }, [hydrateForm, initialItem, isCreateMode, itemId, navigation]);
 
+  const handleSelectTaskTiming = (mode: TaskTimingMode) => {
+    setTaskTimingMode(mode);
+    if (mode === "any_time") {
+      setIsAllDay(true);
+      setEventEnd(null);
+      setTimeLimitMinutes(null);
+      setCustomMinutesText("");
+    } else if (mode === "time_block") {
+      setIsAllDay(false);
+      setTimeLimitMinutes(null);
+      setCustomMinutesText("");
+    } else {
+      setIsAllDay(true);
+      setEventEnd(null);
+      if (!timeLimitMinutes) {
+        setTimeLimitMinutes(30);
+        setCustomMinutesText("");
+      }
+    }
+  };
+
   const handleSwitchType = (nextType: ItemType) => {
     if (nextType === itemType) {
       return;
@@ -274,6 +314,11 @@ export function ItemDetailScreen({ route, navigation }: Props): React.JSX.Elemen
       setChargeDate(isAllDay ? normalizeDateOnlyRenewal(eventStart) : eventStart);
     } else if (itemType === "kill_switch") {
       setEventStart(chargeDate);
+    }
+    if (nextType === "task") {
+      handleSelectTaskTiming(
+        timeLimitMinutes ? "timer" : isAllDay ? "any_time" : "time_block",
+      );
     }
     setItemType(nextType);
   };
@@ -410,12 +455,19 @@ export function ItemDetailScreen({ route, navigation }: Props): React.JSX.Elemen
           createPayload.venue = venue.trim() ? venue.trim() : null;
         } else if (itemType === "task") {
           createPayload.event_start = formatLocalIsoWithOffset(eventStart);
-          createPayload.event_end = eventEnd ? formatLocalIsoWithOffset(eventEnd) : null;
+          createPayload.event_end =
+            taskTimingMode === "time_block" && eventEnd
+              ? formatLocalIsoWithOffset(eventEnd)
+              : null;
           createPayload.is_completed = isCompleted;
           createPayload.linked_event_id = linkedEventId;
           createPayload.linked_task_id = linkedEventId ? null : linkedTaskId;
-          createPayload.deadline_at = deadlineAt ? formatLocalIsoWithOffset(deadlineAt) : null;
-          createPayload.time_limit_minutes = timeLimitMinutes;
+          createPayload.deadline_at =
+            repeatFrequency === "none" && deadlineAt
+              ? formatLocalIsoWithOffset(deadlineAt)
+              : null;
+          createPayload.time_limit_minutes =
+            taskTimingMode === "timer" ? timeLimitMinutes : null;
         } else {
           const effectiveCharge = isAllDay ? normalizeDateOnlyRenewal(chargeDate) : chargeDate;
           createPayload.charge_date = formatLocalIsoWithOffset(effectiveCharge);
@@ -440,12 +492,19 @@ export function ItemDetailScreen({ route, navigation }: Props): React.JSX.Elemen
           updatePayload.venue = venue.trim() ? venue.trim() : null;
         } else if (itemType === "task") {
           updatePayload.event_start = formatLocalIsoWithOffset(eventStart);
-          updatePayload.event_end = eventEnd ? formatLocalIsoWithOffset(eventEnd) : null;
+          updatePayload.event_end =
+            taskTimingMode === "time_block" && eventEnd
+              ? formatLocalIsoWithOffset(eventEnd)
+              : null;
           updatePayload.is_completed = isCompleted;
           updatePayload.linked_event_id = linkedEventId;
           updatePayload.linked_task_id = linkedEventId ? null : linkedTaskId;
-          updatePayload.deadline_at = deadlineAt ? formatLocalIsoWithOffset(deadlineAt) : null;
-          updatePayload.time_limit_minutes = timeLimitMinutes;
+          updatePayload.deadline_at =
+            repeatFrequency === "none" && deadlineAt
+              ? formatLocalIsoWithOffset(deadlineAt)
+              : null;
+          updatePayload.time_limit_minutes =
+            taskTimingMode === "timer" ? timeLimitMinutes : null;
         } else {
           const effectiveCharge = isAllDay ? normalizeDateOnlyRenewal(chargeDate) : chargeDate;
           updatePayload.charge_date = formatLocalIsoWithOffset(effectiveCharge);
@@ -792,10 +851,12 @@ export function ItemDetailScreen({ route, navigation }: Props): React.JSX.Elemen
           placeholderTextColor="#6F9488"
         />
 
-        <View style={styles.switchRow}>
-          <Text style={styles.label}>All-Day / Date Only</Text>
-          <Switch value={isAllDay} onValueChange={setIsAllDay} />
-        </View>
+        {itemType !== "task" ? (
+          <View style={styles.switchRow}>
+            <Text style={styles.label}>All-Day / Date Only</Text>
+            <Switch value={isAllDay} onValueChange={setIsAllDay} />
+          </View>
+        ) : null}
 
         {itemType === "event" ? (
           <>
@@ -867,10 +928,36 @@ export function ItemDetailScreen({ route, navigation }: Props): React.JSX.Elemen
           </>
         ) : itemType === "task" ? (
           <>
-            <Text style={styles.label}>Due Date / Start</Text>
+            <Text style={styles.label}>Timing</Text>
+            <View style={styles.typeRow}>
+              {(
+                [
+                  { key: "any_time", label: "Any Time" },
+                  { key: "time_block", label: "Time Block" },
+                  { key: "timer", label: "Focus Timer" },
+                ] as const
+              ).map((opt) => {
+                const active = taskTimingMode === opt.key;
+                return (
+                  <Pressable
+                    key={opt.key}
+                    style={[styles.typeBtn, active && styles.typeBtnTaskActive]}
+                    onPress={() => handleSelectTaskTiming(opt.key)}
+                  >
+                    <Text style={[styles.typeText, active && styles.typeTextActive]}>
+                      {opt.label}
+                    </Text>
+                  </Pressable>
+                );
+              })}
+            </View>
+
+            <Text style={styles.label}>
+              {repeatFrequency === "none" ? "Scheduled Date" : "Start Date"}
+            </Text>
             <View style={styles.dateRow}>
               <Text style={styles.dateValue}>
-                {formatCardDateTime(eventStart.toISOString(), isAllDay)}
+                {formatCardDateTime(eventStart.toISOString(), taskTimingMode !== "time_block")}
               </Text>
               <View style={styles.dateBtns}>
                 <Pressable
@@ -879,18 +966,18 @@ export function ItemDetailScreen({ route, navigation }: Props): React.JSX.Elemen
                 >
                   <Text style={styles.smallBtnText}>Date</Text>
                 </Pressable>
-                {!isAllDay ? (
+                {taskTimingMode === "time_block" ? (
                   <Pressable
                     style={styles.smallBtn}
                     onPress={() => setActivePicker({ target: "event_start", mode: "time" })}
                   >
-                    <Text style={styles.smallBtnText}>Time</Text>
+                    <Text style={styles.smallBtnText}>Start</Text>
                   </Pressable>
                 ) : null}
               </View>
             </View>
 
-            {!isAllDay ? (
+            {taskTimingMode === "time_block" ? (
               <>
                 <Text style={styles.label}>End Time (Optional)</Text>
                 <View style={styles.dateRow}>
@@ -904,7 +991,7 @@ export function ItemDetailScreen({ route, navigation }: Props): React.JSX.Elemen
                       style={styles.smallBtn}
                       onPress={() => setActivePicker({ target: "event_end", mode: "time" })}
                     >
-                      <Text style={styles.smallBtnText}>Time</Text>
+                      <Text style={styles.smallBtnText}>End</Text>
                     </Pressable>
                     {eventEnd ? (
                       <Pressable style={styles.clearBtn} onPress={() => setEventEnd(null)}>
@@ -916,98 +1003,88 @@ export function ItemDetailScreen({ route, navigation }: Props): React.JSX.Elemen
               </>
             ) : null}
 
-            <Text style={styles.label}>Deadline (Optional)</Text>
-            <View style={styles.dateRow}>
-              <Text style={styles.dateValue}>
-                {deadlineAt
-                  ? formatCardDateTime(deadlineAt.toISOString(), false)
-                  : "No deadline"}
-              </Text>
-              <View style={styles.dateBtns}>
-                <Pressable
-                  style={styles.smallBtn}
-                  onPress={() => setActivePicker({ target: "deadline_at", mode: "date" })}
-                >
-                  <Text style={styles.smallBtnText}>Date</Text>
-                </Pressable>
-                <Pressable
-                  style={styles.smallBtn}
-                  onPress={() => setActivePicker({ target: "deadline_at", mode: "time" })}
-                >
-                  <Text style={styles.smallBtnText}>Time</Text>
-                </Pressable>
-                {deadlineAt ? (
-                  <Pressable style={styles.clearBtn} onPress={() => setDeadlineAt(null)}>
-                    <Text style={styles.clearBtnText}>Clear</Text>
-                  </Pressable>
-                ) : null}
-              </View>
-            </View>
-
-            <Text style={styles.label}>Time Limit &amp; Focus Timer (Optional)</Text>
-            <View style={styles.repeatRow}>
-              <Pressable
-                style={[styles.repeatPill, timeLimitMinutes === null && styles.repeatPillActive]}
-                onPress={() => {
-                  setTimeLimitMinutes(null);
-                  setCustomMinutesText("");
-                }}
-              >
-                <Text
-                  style={[
-                    styles.repeatPillText,
-                    timeLimitMinutes === null && styles.repeatPillTextActive,
-                  ]}
-                >
-                  None
-                </Text>
-              </Pressable>
-              {TIME_LIMIT_PRESETS.map((mins) => {
-                const active = timeLimitMinutes === mins && !customMinutesText;
-                return (
-                  <Pressable
-                    key={mins}
-                    style={[styles.repeatPill, active && styles.repeatPillActive]}
-                    onPress={() => {
-                      setTimeLimitMinutes(mins);
-                      setCustomMinutesText("");
+            {taskTimingMode === "timer" ? (
+              <>
+                <Text style={styles.label}>Time Limit</Text>
+                <View style={styles.repeatRow}>
+                  {TIME_LIMIT_PRESETS.map((mins) => {
+                    const active = timeLimitMinutes === mins && !customMinutesText;
+                    return (
+                      <Pressable
+                        key={mins}
+                        style={[styles.repeatPill, active && styles.repeatPillActive]}
+                        onPress={() => {
+                          setTimeLimitMinutes(mins);
+                          setCustomMinutesText("");
+                        }}
+                      >
+                        <Text
+                          style={[styles.repeatPillText, active && styles.repeatPillTextActive]}
+                        >
+                          {mins}m
+                        </Text>
+                      </Pressable>
+                    );
+                  })}
+                </View>
+                <View style={styles.intervalRow}>
+                  <Text style={styles.intervalLabel}>Custom:</Text>
+                  <TextInput
+                    style={styles.intervalInput}
+                    value={customMinutesText}
+                    onChangeText={(txt) => {
+                      setCustomMinutesText(txt);
+                      const mins = Number.parseInt(txt.trim(), 10);
+                      if (!Number.isNaN(mins) && mins >= 1 && mins <= 1440) {
+                        setTimeLimitMinutes(mins);
+                      }
                     }}
-                  >
-                    <Text
-                      style={[styles.repeatPillText, active && styles.repeatPillTextActive]}
+                    placeholder="min"
+                    placeholderTextColor="#6F9488"
+                    keyboardType="number-pad"
+                    maxLength={4}
+                  />
+                  <Text style={styles.intervalLabel}>min</Text>
+                  {!isCreateMode && !isCompleted && timeLimitMinutes ? (
+                    <Pressable style={styles.smallBtn} onPress={() => setTimerOpen(true)}>
+                      <Text style={styles.smallBtnText}>Start ({timeLimitMinutes}m)</Text>
+                    </Pressable>
+                  ) : null}
+                </View>
+              </>
+            ) : null}
+
+            {repeatFrequency === "none" ? (
+              <>
+                <Text style={styles.label}>Deadline (Optional · One-Time)</Text>
+                <View style={styles.dateRow}>
+                  <Text style={styles.dateValue}>
+                    {deadlineAt
+                      ? formatCardDateTime(deadlineAt.toISOString(), false)
+                      : "No hard deadline"}
+                  </Text>
+                  <View style={styles.dateBtns}>
+                    <Pressable
+                      style={styles.smallBtn}
+                      onPress={() => setActivePicker({ target: "deadline_at", mode: "date" })}
                     >
-                      {mins}m
-                    </Text>
-                  </Pressable>
-                );
-              })}
-            </View>
-            <View style={styles.intervalRow}>
-              <Text style={styles.intervalLabel}>Custom limit:</Text>
-              <TextInput
-                style={styles.intervalInput}
-                value={customMinutesText}
-                onChangeText={(txt) => {
-                  setCustomMinutesText(txt);
-                  const mins = Number.parseInt(txt.trim(), 10);
-                  if (!Number.isNaN(mins) && mins >= 1 && mins <= 1440) {
-                    setTimeLimitMinutes(mins);
-                  } else if (!txt.trim()) {
-                    setTimeLimitMinutes(null);
-                  }
-                }}
-                placeholder="min"
-                placeholderTextColor="#6F9488"
-                keyboardType="number-pad"
-                maxLength={4}
-              />
-              <Text style={styles.intervalLabel}>minutes</Text>
-              {!isCreateMode && !isCompleted && timeLimitMinutes ? (
-                <Pressable style={styles.smallBtn} onPress={() => setTimerOpen(true)}>
-                  <Text style={styles.smallBtnText}>Start Timer ({timeLimitMinutes}m)</Text>
-                </Pressable>
-              ) : null}
-            </View>
+                      <Text style={styles.smallBtnText}>Date</Text>
+                    </Pressable>
+                    <Pressable
+                      style={styles.smallBtn}
+                      onPress={() => setActivePicker({ target: "deadline_at", mode: "time" })}
+                    >
+                      <Text style={styles.smallBtnText}>Time</Text>
+                    </Pressable>
+                    {deadlineAt ? (
+                      <Pressable style={styles.clearBtn} onPress={() => setDeadlineAt(null)}>
+                        <Text style={styles.clearBtnText}>Clear</Text>
+                      </Pressable>
+                    ) : null}
+                  </View>
+                </View>
+              </>
+            ) : null}
 
             <View style={styles.switchRow}>
               <Text style={styles.label}>Mark Done</Text>

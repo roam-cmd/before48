@@ -400,3 +400,25 @@
 - `uv run ruff check . && uv run pytest -v` — 0 errors, 24/24 tests passed (including `0008` Alembic upgrade/downgrade test)
 - `cd frontend && npm run typecheck && npm run lint && npm test` — 0 errors, 21/21 Vitest tests passed
 - `cd frontend && npx expo export --platform android` — bundled cleanly (1541 modules)
+
+---
+
+## 2026-12-04 — Fix All-Day Overdue Bug in `isItemOverdue`
+
+### What Changed
+- Fixed `isItemOverdue` in `frontend/src/utils/calendarUtils.ts` so **All-Day / Date Only** tasks, events, and kill switches stay active until `23:59:59` local time (instead of turning Overdue mid-day based on their hidden clock timestamp), and timed tasks respect `deadline_at` and `event_end` before marking Overdue.
+
+### Verification
+- `cd frontend && npm run typecheck && npm run lint && npm test` — 0 errors, 21/21 Vitest tests passed
+
+---
+
+## 2026-12-04 — Streamlined Task Form (Zero-Overlap Timing Modes)
+
+### What Changed
+- Refactored the Task form in `frontend/src/screens/ItemDetailScreen.tsx`:
+  - Replaced the separate `All-Day` switch + stacked `End Time` + `Time Limit` sections with a single 3-pill **Timing** selector: **`Any Time`** (date only), **`Time Block`** (Start + optional End time), and **`Focus Timer`** (Time Limit presets + custom minutes + Start Timer).
+  - Hid **Deadline** on recurring tasks (`repeatFrequency !== "none"`) so recurring tasks use **Start Date** + **Repeat End Date** cleanly without overlapping with Deadline; kept **Deadline (Optional · One-Time)** for one-time tasks.
+
+### Verification
+- `cd frontend && npm run typecheck && npm run lint && npm test` — 0 errors, 21/21 Vitest tests passed

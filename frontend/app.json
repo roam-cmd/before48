@@ -63,13 +63,11 @@
       "expo-sqlite"
     ],
     "extra": {
-      "releaseLabel": "v1.0.3",
+      "releaseLabel": "v1.0.4",
       "releaseNotes": [
-        "Fixed keyboard covering the Notes box while typing",
-        "Connect tasks to other tasks as nested sub-branches",
-        "Add optional Deadlines to tasks with 24h reminders",
-        "Set Task Time Limits with a live Focus Timer that auto-marks tasks Done",
-        "Tap the Heatmap date summary to see exact Done & Missed items for any day"
+        "Fixed All-Day tasks being marked Overdue before midnight",
+        "Simplified Task Timing into a single 3-way choice: Any Time, Time Block, or Focus Timer",
+        "Removed overlapping Deadline & Repeat End Date fields on recurring tasks"
       ],
       "eas": {
         "projectId": "2b829575-2035-4233-b850-f51f75e23784"

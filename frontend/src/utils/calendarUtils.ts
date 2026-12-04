@@ -116,6 +116,10 @@ export function getNextOccurrenceDate(
   return null;
 }
 
+function endOfLocalDay(date: Date): Date {
+  return new Date(date.getFullYear(), date.getMonth(), date.getDate(), 23, 59, 59, 999);
+}
+
 export function isItemOverdue(item: ItemResponse, now: Date = new Date()): boolean {
   if (item.item_type === "kill_switch") {
     if (item.is_canceled || !item.charge_date) {
@@ -132,14 +136,30 @@ export function isItemOverdue(item: ItemResponse, now: Date = new Date()): boole
       item.repeat_until,
       now,
     );
-    return next === null || next.getTime() <= now.getTime();
+    if (next === null) {
+      return true;
+    }
+    const compareTarget = item.is_all_day ? endOfLocalDay(next) : next;
+    return compareTarget.getTime() < now.getTime();
   }
 
   if (item.item_type === "task") {
-    if (item.is_completed || !item.event_start) {
+    if (item.is_completed) {
       return false;
     }
-    const base = new Date(item.event_start);
+    if (item.deadline_at) {
+      const deadline = new Date(item.deadline_at);
+      if (!Number.isNaN(deadline.getTime())) {
+        return deadline.getTime() < now.getTime();
+      }
+    }
+    const refIso = item.is_all_day
+      ? item.event_start
+      : (item.event_end ?? item.event_start);
+    if (!refIso) {
+      return false;
+    }
+    const base = new Date(refIso);
     if (Number.isNaN(base.getTime())) {
       return false;
     }
@@ -150,10 +170,16 @@ export function isItemOverdue(item: ItemResponse, now: Date = new Date()): boole
       item.repeat_until,
       now,
     );
-    return next === null || next.getTime() <= now.getTime();
+    if (next === null) {
+      return true;
+    }
+    const compareTarget = item.is_all_day ? endOfLocalDay(next) : next;
+    return compareTarget.getTime() < now.getTime();
   }
 
-  const refIso = item.event_end ?? item.event_start;
+  const refIso = item.is_all_day
+    ? item.event_start
+    : (item.event_end ?? item.event_start);
   if (!refIso) {
     return false;
   }
@@ -168,7 +194,11 @@ export function isItemOverdue(item: ItemResponse, now: Date = new Date()): boole
     item.repeat_until,
     now,
   );
-  return next === null || next.getTime() <= now.getTime();
+  if (next === null) {
+    return true;
+  }
+  const compareTarget = item.is_all_day ? endOfLocalDay(next) : next;
+  return compareTarget.getTime() < now.getTime();
 }
 
 export function getItemDotColor(item: ItemResponse, now: Date = new Date()): string {
