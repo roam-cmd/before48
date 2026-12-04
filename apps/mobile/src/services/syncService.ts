@@ -33,8 +33,17 @@ function isRecord(value: unknown): value is Record<string, unknown> {
 }
 
 function extractErrorDetail(body: unknown, fallback: string): string {
-  if (isRecord(body) && typeof body.detail === "string" && body.detail.trim()) {
+  if (!isRecord(body)) {
+    return fallback;
+  }
+  if (typeof body.detail === "string" && body.detail.trim()) {
     return body.detail.trim();
+  }
+  if (Array.isArray(body.detail) && body.detail.length > 0) {
+    const first = body.detail[0];
+    if (isRecord(first) && typeof first.msg === "string" && first.msg.trim()) {
+      return first.msg.replace(/^Value error,\s*/i, "").trim();
+    }
   }
   return fallback;
 }

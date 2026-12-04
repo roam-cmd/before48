@@ -39,6 +39,7 @@ import {
   checkForOtaUpdate,
   downloadAndApplyOtaUpdate,
 } from "../services/updateService";
+import { evaluatePasswordStrength } from "../utils/passwordUtils";
 
 type Props = NativeStackScreenProps<RootStackParamList, "Settings">;
 
@@ -59,6 +60,8 @@ export function SettingsScreen({ navigation }: Props): React.JSX.Element {
   const [syncServerUrl, setSyncServerUrl] = useState<string>(() => getEnvApiBaseUrl());
   const [authEmail, setAuthEmail] = useState<string>("");
   const [authPassword, setAuthPassword] = useState<string>("");
+  const [authConfirmPassword, setAuthConfirmPassword] = useState<string>("");
+  const [showAuthPassword, setShowAuthPassword] = useState<boolean>(false);
   const [authBusy, setAuthBusy] = useState<boolean>(false);
   const [syncingNow, setSyncingNow] = useState<boolean>(false);
   const [dialog, setDialog] = useState<{
@@ -230,7 +233,31 @@ export function SettingsScreen({ navigation }: Props): React.JSX.Element {
       });
       return;
     }
-    if (authPassword.length < 8) {
+    if (authMode === "register") {
+      const pwCheck = evaluatePasswordStrength(authPassword);
+      if (!pwCheck.isValid) {
+        setDialog({
+          title: "Weak Password",
+          message: `Password must include ${pwCheck.missingRequirements.join(", ")}.`,
+          tone: "warning",
+          confirmLabel: "OK",
+          cancelLabel: null,
+          onConfirm: () => setDialog(null),
+        });
+        return;
+      }
+      if (authPassword !== authConfirmPassword) {
+        setDialog({
+          title: "Passwords Don't Match",
+          message: "Please make sure your password and confirm password match.",
+          tone: "warning",
+          confirmLabel: "OK",
+          cancelLabel: null,
+          onConfirm: () => setDialog(null),
+        });
+        return;
+      }
+    } else if (authPassword.length < 8) {
       setDialog({
         title: "Password Too Short",
         message: "Password must be at least 8 characters.",
@@ -250,6 +277,7 @@ export function SettingsScreen({ navigation }: Props): React.JSX.Element {
           : await loginCloudAccount(syncServerUrl, trimmedEmail, authPassword);
       setCloudSession(result.session);
       setAuthPassword("");
+      setAuthConfirmPassword("");
       setToast({
         message: `Signed in & synced ${result.syncedItems} ${result.syncedItems === 1 ? "item" : "items"}!`,
         icon: "cloud-done-outline",
@@ -463,7 +491,10 @@ export function SettingsScreen({ navigation }: Props): React.JSX.Element {
               <View style={styles.authModeRow}>
                 <Pressable
                   style={[styles.authModePill, authMode === "login" && styles.authModePillActive]}
-                  onPress={() => setAuthMode("login")}
+                  onPress={() => {
+                    setAuthMode("login");
+                    setAuthConfirmPassword("");
+                  }}
                 >
                   <Text
                     style={[
@@ -496,7 +527,7 @@ export function SettingsScreen({ navigation }: Props): React.JSX.Element {
                 style={styles.input}
                 value={syncServerUrl}
                 onChangeText={setSyncServerUrl}
-                placeholder="https://your-before48-api.com"
+                placeholder="https://before48-api.onrender.com"
                 placeholderTextColor="#6F9488"
                 autoCapitalize="none"
                 autoCorrect={false}
@@ -513,17 +544,76 @@ export function SettingsScreen({ navigation }: Props): React.JSX.Element {
                 autoCorrect={false}
                 keyboardType="email-address"
               />
-              <Text style={styles.label}>Password (min 8 chars)</Text>
+              <View style={styles.passwordLabelRow}>
+                <Text style={styles.label}>Password</Text>
+                <Pressable onPress={() => setShowAuthPassword((prev) => !prev)}>
+                  <Text style={styles.passwordToggleLink}>
+                    {showAuthPassword ? "Hide" : "Show"}
+                  </Text>
+                </Pressable>
+              </View>
               <TextInput
                 style={styles.input}
                 value={authPassword}
                 onChangeText={setAuthPassword}
                 placeholder="••••••••"
                 placeholderTextColor="#6F9488"
-                secureTextEntry
+                secureTextEntry={!showAuthPassword}
                 autoCapitalize="none"
                 autoCorrect={false}
               />
+              {authMode === "register" ? (
+                <>
+                  {(() => {
+                    const strength = evaluatePasswordStrength(authPassword);
+                    const checks = [
+                      { label: "8+ chars", ok: strength.minLength },
+                      { label: "Uppercase (A-Z)", ok: strength.hasUpper },
+                      { label: "Lowercase (a-z)", ok: strength.hasLower },
+                      { label: "Number (0-9)", ok: strength.hasDigit },
+                      { label: "Special (!@#...)", ok: strength.hasSpecial },
+                    ];
+                    return (
+                      <View style={styles.pwChecklist}>
+                        {checks.map((item) => (
+                          <View
+                            key={item.label}
+                            style={[styles.pwChip, item.ok && styles.pwChipOk]}
+                          >
+                            <Text style={[styles.pwChipText, item.ok && styles.pwChipTextOk]}>
+                              {item.ok ? "✓" : "•"} {item.label}
+                            </Text>
+                          </View>
+                        ))}
+                      </View>
+                    );
+                  })()}
+                  <Text style={styles.label}>Confirm Password</Text>
+                  <TextInput
+                    style={styles.input}
+                    value={authConfirmPassword}
+                    onChangeText={setAuthConfirmPassword}
+                    placeholder="Re-enter password"
+                    placeholderTextColor="#6F9488"
+                    secureTextEntry={!showAuthPassword}
+                    autoCapitalize="none"
+                    autoCorrect={false}
+                  />
+                  {authConfirmPassword.length > 0 ? (
+                    <Text
+                      style={
+                        authPassword === authConfirmPassword
+                          ? styles.pwMatchOk
+                          : styles.pwMatchError
+                      }
+                    >
+                      {authPassword === authConfirmPassword
+                        ? "✓ Passwords match"
+                        : "✕ Passwords do not match"}
+                    </Text>
+                  ) : null}
+                </>
+              ) : null}
               <Pressable
                 style={[styles.enableBtn, authBusy && styles.btnDisabled]}
                 onPress={() => void handleCloudAuthSubmit()}
@@ -750,5 +840,52 @@ const styles = StyleSheet.create({
   },
   authModeTextActive: {
     color: "#FFFFFF",
+  },
+  passwordLabelRow: {
+    flexDirection: "row",
+    alignItems: "center",
+    justifyContent: "space-between",
+  },
+  passwordToggleLink: {
+    color: "#93B1A6",
+    fontSize: 12,
+    fontWeight: "700",
+    marginTop: 8,
+  },
+  pwChecklist: {
+    flexDirection: "row",
+    flexWrap: "wrap",
+    gap: 6,
+    marginTop: 2,
+  },
+  pwChip: {
+    backgroundColor: "#0D2326",
+    borderWidth: 1,
+    borderColor: "#2A5858",
+    borderRadius: 999,
+    paddingHorizontal: 8,
+    paddingVertical: 3,
+  },
+  pwChipOk: {
+    backgroundColor: "#1F4B43",
+    borderColor: "#5C8374",
+  },
+  pwChipText: {
+    fontSize: 11,
+    fontWeight: "600",
+    color: "#7E9E93",
+  },
+  pwChipTextOk: {
+    color: "#A7F3D0",
+  },
+  pwMatchOk: {
+    fontSize: 12,
+    fontWeight: "700",
+    color: "#A7F3D0",
+  },
+  pwMatchError: {
+    fontSize: 12,
+    fontWeight: "700",
+    color: "#FCA5A5",
   },
 });

@@ -7,12 +7,27 @@ from sqlmodel import Session, SQLModel, create_engine
 from app.core.config import get_settings
 
 
+def normalize_database_url(database_url: str) -> str:
+    """Normalize Neon/Render postgres URLs to use the installed psycopg v3 driver."""
+    if database_url.startswith("postgres://"):
+        return "postgresql+psycopg://" + database_url[len("postgres://") :]
+    if database_url.startswith("postgresql://"):
+        return "postgresql+psycopg://" + database_url[len("postgresql://") :]
+    return database_url
+
+
 @lru_cache(maxsize=4)
 def _build_engine(database_url: str, sql_echo: bool) -> Engine:
+    normalized = normalize_database_url(database_url)
     connect_args: dict[str, object] = {}
-    if database_url.startswith("sqlite"):
+    engine_kwargs: dict[str, object] = {"echo": sql_echo}
+    if normalized.startswith("sqlite"):
         connect_args["check_same_thread"] = False
-    return create_engine(database_url, echo=sql_echo, connect_args=connect_args)
+    else:
+        # Neon suspends idle compute; pre-ping + recycle prevent stale sockets.
+        engine_kwargs["pool_pre_ping"] = True
+        engine_kwargs["pool_recycle"] = 300
+    return create_engine(normalized, connect_args=connect_args, **engine_kwargs)
 
 
 def get_engine() -> Engine:

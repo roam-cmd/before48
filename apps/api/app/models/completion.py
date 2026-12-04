@@ -11,6 +11,7 @@ class TaskCompletion(SQLModel, table=True):
     __tablename__ = "task_completions"
 
     id: uuid.UUID = Field(default_factory=uuid.uuid4, primary_key=True)
+    user_id: uuid.UUID | None = Field(default=None, index=True)
     device_id: str = Field(index=True, max_length=128)
     item_id: uuid.UUID = Field(index=True)
     completed_date: str = Field(index=True, max_length=10)  # YYYY-MM-DD in item/client tz

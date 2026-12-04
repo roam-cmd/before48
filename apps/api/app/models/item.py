@@ -30,6 +30,7 @@ class CapturedItem(SQLModel, table=True):
     __tablename__ = "items"
 
     id: uuid.UUID = Field(default_factory=uuid.uuid4, primary_key=True)
+    user_id: uuid.UUID | None = Field(default=None, index=True)
     device_id: str = Field(index=True, max_length=128)
     item_type: ItemType = Field(sa_column=Column(String(32), nullable=False, index=True))
     title: str = Field(max_length=255)
@@ -84,4 +85,8 @@ class CapturedItem(SQLModel, table=True):
     updated_at: datetime = Field(
         default_factory=lambda: datetime.now(UTC),
         sa_column=Column(DateTime(timezone=True), nullable=False),
+    )
+    deleted_at: datetime | None = Field(
+        default=None,
+        sa_column=Column(DateTime(timezone=True), nullable=True),
     )

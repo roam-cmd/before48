@@ -7,6 +7,7 @@ from sqlmodel import SQLModel
 import app.models  # noqa: F401
 from alembic import context
 from app.core.config import get_settings
+from app.core.database import normalize_database_url
 
 config = context.config
 
@@ -18,9 +19,8 @@ target_metadata = SQLModel.metadata
 
 def _get_url() -> str:
     configured = config.get_main_option("sqlalchemy.url")
-    if configured:
-        return configured
-    return os.getenv("DATABASE_URL") or get_settings().database_url
+    raw_url = configured or os.getenv("DATABASE_URL") or get_settings().database_url
+    return normalize_database_url(raw_url)
 
 
 def run_migrations_offline() -> None:

@@ -32,6 +32,8 @@ class Settings(BaseSettings):
     vision_timeout_seconds: float = 45.0
 
     rate_limit_extract: str = "20/minute"
+    jwt_secret: SecretStr = SecretStr("dev-insecure-jwt-secret-change-in-production")
+    jwt_expire_days: int = 30
 
 
 @lru_cache
