@@ -63,11 +63,11 @@
       "expo-sqlite"
     ],
     "extra": {
-      "releaseLabel": "v1.0.5",
+      "releaseLabel": "v1.0.6",
       "releaseNotes": [
-        "Fixed broken vertical timeline lines when tasks have nested sub-tasks",
-        "Connected sub-task branches flush to their parent card with no floating gaps",
-        "Aligned Event-to-Task branch lines directly under the Event icon"
+        "Focus Timer now persists across backgrounding and low-RAM restarts with a pinned notification in your drawer",
+        "Added optional Cloud Account & Multi-Device Sync in Settings (while keeping 100% offline local mode and on-device AI keys)",
+        "Pull-to-refresh automatically syncs your latest events, tasks, and streaks across signed-in devices"
       ],
       "eas": {
         "projectId": "2b829575-2035-4233-b850-f51f75e23784"

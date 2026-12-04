@@ -21,11 +21,20 @@ import {
   requestNotificationPermission,
 } from "../services/notificationService";
 import {
+  type CloudAuthSession,
+  getCloudAuthSession,
+  getEnvApiBaseUrl,
   getOrCreateDeviceId,
   getVisionKeys,
   saveVisionKeys,
   setTutorialCompleted,
 } from "../services/secureStorage";
+import {
+  loginCloudAccount,
+  logoutCloudAccount,
+  registerCloudAccount,
+  syncCloudNow,
+} from "../services/syncService";
 import {
   checkForOtaUpdate,
   downloadAndApplyOtaUpdate,
@@ -45,6 +54,13 @@ export function SettingsScreen({ navigation }: Props): React.JSX.Element {
 
   const [deviceId, setDeviceId] = useState<string>("");
   const [notifGranted, setNotifGranted] = useState<boolean>(false);
+  const [cloudSession, setCloudSession] = useState<CloudAuthSession | null>(null);
+  const [authMode, setAuthMode] = useState<"login" | "register">("login");
+  const [syncServerUrl, setSyncServerUrl] = useState<string>(() => getEnvApiBaseUrl());
+  const [authEmail, setAuthEmail] = useState<string>("");
+  const [authPassword, setAuthPassword] = useState<string>("");
+  const [authBusy, setAuthBusy] = useState<boolean>(false);
+  const [syncingNow, setSyncingNow] = useState<boolean>(false);
   const [dialog, setDialog] = useState<{
     title: string;
     message: string;
@@ -58,10 +74,11 @@ export function SettingsScreen({ navigation }: Props): React.JSX.Element {
   useEffect(() => {
     let active = true;
     const load = async () => {
-      const [keys, devId, granted] = await Promise.all([
+      const [keys, devId, granted, existingSession] = await Promise.all([
         getVisionKeys(),
         getOrCreateDeviceId(),
         getNotificationPermissionGranted(),
+        getCloudAuthSession(),
       ]);
       if (!active) {
         return;
@@ -71,6 +88,10 @@ export function SettingsScreen({ navigation }: Props): React.JSX.Element {
       setOpenrouterKey(keys.openrouterKey ?? "");
       setDeviceId(devId);
       setNotifGranted(granted);
+      setCloudSession(existingSession);
+      if (existingSession?.serverUrl) {
+        setSyncServerUrl(existingSession.serverUrl);
+      }
       setLoading(false);
     };
     void load();
@@ -196,6 +217,102 @@ export function SettingsScreen({ navigation }: Props): React.JSX.Element {
     }
   };
 
+  const handleCloudAuthSubmit = async () => {
+    const trimmedEmail = authEmail.trim();
+    if (!trimmedEmail || !trimmedEmail.includes("@")) {
+      setDialog({
+        title: "Invalid Email",
+        message: "Please enter a valid email address.",
+        tone: "warning",
+        confirmLabel: "OK",
+        cancelLabel: null,
+        onConfirm: () => setDialog(null),
+      });
+      return;
+    }
+    if (authPassword.length < 8) {
+      setDialog({
+        title: "Password Too Short",
+        message: "Password must be at least 8 characters.",
+        tone: "warning",
+        confirmLabel: "OK",
+        cancelLabel: null,
+        onConfirm: () => setDialog(null),
+      });
+      return;
+    }
+
+    setAuthBusy(true);
+    try {
+      const result =
+        authMode === "register"
+          ? await registerCloudAccount(syncServerUrl, trimmedEmail, authPassword)
+          : await loginCloudAccount(syncServerUrl, trimmedEmail, authPassword);
+      setCloudSession(result.session);
+      setAuthPassword("");
+      setToast({
+        message: `Signed in & synced ${result.syncedItems} ${result.syncedItems === 1 ? "item" : "items"}!`,
+        icon: "cloud-done-outline",
+      });
+    } catch (err) {
+      setDialog({
+        title: authMode === "register" ? "Sign Up Failed" : "Sign In Failed",
+        message: err instanceof Error ? err.message : "Could not authenticate.",
+        tone: "warning",
+        confirmLabel: "OK",
+        cancelLabel: null,
+        onConfirm: () => setDialog(null),
+      });
+    } finally {
+      setAuthBusy(false);
+    }
+  };
+
+  const handleManualSync = async () => {
+    setSyncingNow(true);
+    try {
+      const res = await syncCloudNow();
+      const updated = await getCloudAuthSession();
+      setCloudSession(updated);
+      if (res.synced) {
+        setToast({
+          message: `Synced ${res.itemCount} ${res.itemCount === 1 ? "item" : "items"} across devices.`,
+          icon: "cloud-done-outline",
+        });
+      }
+    } catch (err) {
+      const updated = await getCloudAuthSession();
+      setCloudSession(updated);
+      setDialog({
+        title: "Sync Failed",
+        message: err instanceof Error ? err.message : "Could not sync right now.",
+        tone: "warning",
+        confirmLabel: "OK",
+        cancelLabel: null,
+        onConfirm: () => setDialog(null),
+      });
+    } finally {
+      setSyncingNow(false);
+    }
+  };
+
+  const handleCloudSignOut = () => {
+    setDialog({
+      title: "Sign Out of Cloud Sync?",
+      message: "Your local events, tasks, and API keys will remain safely on this phone.",
+      tone: "warning",
+      confirmLabel: "Sign Out",
+      cancelLabel: "Cancel",
+      onConfirm: () => {
+        setDialog(null);
+        void logoutCloudAccount().then(() => {
+          setCloudSession(null);
+          setToast({ message: "Signed out — running in local-only mode.", icon: "cloud-offline-outline" });
+        });
+      },
+    });
+  };
+
   const handleReplayTutorial = () => {
     setDialog({
       title: "Replay App Tutorial?",
@@ -305,6 +422,123 @@ export function SettingsScreen({ navigation }: Props): React.JSX.Element {
               {checkingUpdate ? "Checking..." : "Check for App Updates"}
             </Text>
           </Pressable>
+        </View>
+
+        <Text style={styles.sectionTitle}>Cloud Account &amp; Multi-Device Sync (Optional)</Text>
+        <View style={styles.infoBox}>
+          {cloudSession ? (
+            <>
+              <Text style={styles.infoText}>Signed in as {cloudSession.email}</Text>
+              <Text style={styles.helperText}>
+                Server: {cloudSession.serverUrl}
+                {"\n"}
+                Last synced:{" "}
+                {cloudSession.lastSyncedAt
+                  ? new Date(cloudSession.lastSyncedAt).toLocaleString()
+                  : "Never"}
+                {"\n"}
+                Your AI API keys stay strictly on this phone and are never synced.
+              </Text>
+              <View style={styles.cloudActionRow}>
+                <Pressable
+                  style={[styles.primaryBtn, syncingNow && styles.btnDisabled]}
+                  onPress={() => void handleManualSync()}
+                  disabled={syncingNow}
+                >
+                  <Text style={styles.primaryBtnText}>
+                    {syncingNow ? "Syncing..." : "Sync Now"}
+                  </Text>
+                </Pressable>
+                <Pressable style={styles.secondaryBtn} onPress={handleCloudSignOut}>
+                  <Text style={styles.secondaryBtnText}>Sign Out</Text>
+                </Pressable>
+              </View>
+            </>
+          ) : (
+            <>
+              <Text style={styles.helperText}>
+                Optional — Before48 works 100% offline without an account. Sign in to sync Events,
+                Tasks, and Progress across devices. AI keys never leave your phone.
+              </Text>
+              <View style={styles.authModeRow}>
+                <Pressable
+                  style={[styles.authModePill, authMode === "login" && styles.authModePillActive]}
+                  onPress={() => setAuthMode("login")}
+                >
+                  <Text
+                    style={[
+                      styles.authModeText,
+                      authMode === "login" && styles.authModeTextActive,
+                    ]}
+                  >
+                    Sign In
+                  </Text>
+                </Pressable>
+                <Pressable
+                  style={[
+                    styles.authModePill,
+                    authMode === "register" && styles.authModePillActive,
+                  ]}
+                  onPress={() => setAuthMode("register")}
+                >
+                  <Text
+                    style={[
+                      styles.authModeText,
+                      authMode === "register" && styles.authModeTextActive,
+                    ]}
+                  >
+                    Create Account
+                  </Text>
+                </Pressable>
+              </View>
+              <Text style={styles.label}>Sync Server URL</Text>
+              <TextInput
+                style={styles.input}
+                value={syncServerUrl}
+                onChangeText={setSyncServerUrl}
+                placeholder="https://your-before48-api.com"
+                placeholderTextColor="#6F9488"
+                autoCapitalize="none"
+                autoCorrect={false}
+                keyboardType="url"
+              />
+              <Text style={styles.label}>Email</Text>
+              <TextInput
+                style={styles.input}
+                value={authEmail}
+                onChangeText={setAuthEmail}
+                placeholder="you@example.com"
+                placeholderTextColor="#6F9488"
+                autoCapitalize="none"
+                autoCorrect={false}
+                keyboardType="email-address"
+              />
+              <Text style={styles.label}>Password (min 8 chars)</Text>
+              <TextInput
+                style={styles.input}
+                value={authPassword}
+                onChangeText={setAuthPassword}
+                placeholder="••••••••"
+                placeholderTextColor="#6F9488"
+                secureTextEntry
+                autoCapitalize="none"
+                autoCorrect={false}
+              />
+              <Pressable
+                style={[styles.enableBtn, authBusy && styles.btnDisabled]}
+                onPress={() => void handleCloudAuthSubmit()}
+                disabled={authBusy}
+              >
+                <Text style={styles.enableBtnText}>
+                  {authBusy
+                    ? "Connecting..."
+                    : authMode === "register"
+                      ? "Create Account & Sync"
+                      : "Sign In & Sync"}
+                </Text>
+              </Pressable>
+            </>
+          )}
         </View>
 
         <Text style={styles.sectionTitle}>Alerts &amp; Reminders</Text>
@@ -486,5 +720,35 @@ const styles = StyleSheet.create({
     borderColor: "#2A5858",
     padding: 10,
     borderRadius: 8,
+  },
+  cloudActionRow: {
+    flexDirection: "row",
+    gap: 10,
+    marginTop: 4,
+  },
+  authModeRow: {
+    flexDirection: "row",
+    gap: 8,
+  },
+  authModePill: {
+    flex: 1,
+    paddingVertical: 8,
+    borderRadius: 10,
+    backgroundColor: "#0D2326",
+    borderWidth: 1,
+    borderColor: "#2A5858",
+    alignItems: "center",
+  },
+  authModePillActive: {
+    backgroundColor: "#5C8374",
+    borderColor: "#93B1A6",
+  },
+  authModeText: {
+    color: "#93B1A6",
+    fontSize: 12,
+    fontWeight: "700",
+  },
+  authModeTextActive: {
+    color: "#FFFFFF",
   },
 });

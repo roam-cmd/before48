@@ -14,7 +14,9 @@ import { getNotificationMap, setScheduledNotificationId } from "./secureStorage"
 const KILL_SWITCH_CHANNEL_ID = "kill-switch-alerts";
 const EVENT_REMINDER_CHANNEL_ID = "event-reminders";
 const DAILY_TASK_CHANNEL_ID = "daily-task-reminders";
+const FOCUS_TIMER_ONGOING_CHANNEL_ID = "focus-timer-ongoing";
 const DAILY_SUMMARY_KEY = "__daily_tasks_summary__";
+const ONGOING_TIMER_KEY = "__ongoing_focus_timer__";
 
 export function configureForegroundNotifications(): void {
   Notifications.setNotificationHandler({
@@ -44,6 +46,13 @@ export async function ensureNotificationChannel(): Promise<void> {
       await Notifications.setNotificationChannelAsync(DAILY_TASK_CHANNEL_ID, {
         name: "Daily Task Reset Reminders (6h Before)",
         importance: Notifications.AndroidImportance.DEFAULT,
+        lightColor: "#93B1A6",
+      });
+      await Notifications.setNotificationChannelAsync(FOCUS_TIMER_ONGOING_CHANNEL_ID, {
+        name: "Active Focus Timer",
+        importance: Notifications.AndroidImportance.LOW,
+        sound: null,
+        vibrationPattern: [],
         lightColor: "#93B1A6",
       });
     } catch {
@@ -237,6 +246,59 @@ export async function syncDailyTasksReminder(items: ItemResponse[]): Promise<voi
   }
 }
 
+export async function showOngoingFocusTimerNotification(
+  taskId: string,
+  taskTitle: string,
+  endsAt: Date,
+): Promise<void> {
+  await dismissOngoingFocusTimerNotification();
+  const granted = await requestNotificationPermission();
+  if (!granted) {
+    return;
+  }
+  const endTimeLabel = endsAt.toLocaleTimeString(undefined, {
+    hour: "numeric",
+    minute: "2-digit",
+  });
+  try {
+    const notificationId = await Notifications.scheduleNotificationAsync({
+      content: {
+        title: `Focusing: ${taskTitle}`,
+        body: `Ends at ${endTimeLabel} · Tap to return to timer`,
+        data: { itemId: taskId, openTimer: true },
+        sticky: true,
+        autoDismiss: false,
+        sound: false,
+      },
+      trigger:
+        Platform.OS === "android"
+          ? { channelId: FOCUS_TIMER_ONGOING_CHANNEL_ID }
+          : null,
+    });
+    await setScheduledNotificationId(ONGOING_TIMER_KEY, notificationId);
+  } catch {
+    // Non-blocking in Expo Go.
+  }
+}
+
+export async function dismissOngoingFocusTimerNotification(): Promise<void> {
+  const map = await getNotificationMap();
+  const existingId = map[ONGOING_TIMER_KEY];
+  if (existingId) {
+    try {
+      await Notifications.dismissNotificationAsync(existingId);
+    } catch {
+      // Ignore if already dismissed.
+    }
+    try {
+      await Notifications.cancelScheduledNotificationAsync(existingId);
+    } catch {
+      // Ignore if already fired.
+    }
+    await setScheduledNotificationId(ONGOING_TIMER_KEY, null);
+  }
+}
+
 export async function scheduleFocusTimerNotification(
   taskId: string,
   taskTitle: string,
@@ -244,7 +306,7 @@ export async function scheduleFocusTimerNotification(
 ): Promise<void> {
   const timerKey = `timer_${taskId}`;
   await cancelItemNotification(timerKey);
-  const granted = await getNotificationPermissionGranted();
+  const granted = await requestNotificationPermission();
   if (!granted) {
     return;
   }
@@ -259,7 +321,7 @@ export async function scheduleFocusTimerNotification(
       trigger: {
         type: Notifications.SchedulableTriggerInputTypes.DATE,
         date: endsAt,
-        channelId: DAILY_TASK_CHANNEL_ID,
+        channelId: KILL_SWITCH_CHANNEL_ID,
       },
     });
     await setScheduledNotificationId(timerKey, notificationId);

@@ -108,6 +108,10 @@ async function getDb(): Promise<SQLite.SQLiteDatabase> {
           completed_at TEXT NOT NULL,
           UNIQUE(item_id, completed_date)
         );
+        CREATE TABLE IF NOT EXISTS deleted_items (
+          id TEXT PRIMARY KEY NOT NULL,
+          deleted_at TEXT NOT NULL
+        );
         CREATE INDEX IF NOT EXISTS idx_completions_date ON task_completions(completed_date);
         CREATE INDEX IF NOT EXISTS idx_completions_item ON task_completions(item_id);
         CREATE INDEX IF NOT EXISTS idx_items_created_at ON captured_items(created_at DESC);
@@ -635,6 +639,7 @@ export async function dbUpdateItem(
 
 export async function dbDeleteItem(itemId: string): Promise<void> {
   const db = await getDb();
+  const nowIso = new Date().toISOString();
   await db.withTransactionAsync(async () => {
     await db.runAsync(
       "UPDATE captured_items SET linked_event_id = NULL WHERE linked_event_id = ?",
@@ -646,6 +651,11 @@ export async function dbDeleteItem(itemId: string): Promise<void> {
     );
     await db.runAsync("DELETE FROM task_completions WHERE item_id = ?", itemId);
     await db.runAsync("DELETE FROM captured_items WHERE id = ?", itemId);
+    await db.runAsync(
+      "INSERT OR REPLACE INTO deleted_items (id, deleted_at) VALUES (?, ?)",
+      itemId,
+      nowIso,
+    );
   });
 }
 
@@ -654,6 +664,7 @@ export async function dbDeleteItemsBulk(itemIds: string[]): Promise<{ deleted_co
     return { deleted_count: 0 };
   }
   const db = await getDb();
+  const nowIso = new Date().toISOString();
   await db.withTransactionAsync(async () => {
     for (const itemId of itemIds) {
       await db.runAsync(
@@ -666,9 +677,103 @@ export async function dbDeleteItemsBulk(itemIds: string[]): Promise<{ deleted_co
       );
       await db.runAsync("DELETE FROM task_completions WHERE item_id = ?", itemId);
       await db.runAsync("DELETE FROM captured_items WHERE id = ?", itemId);
+      await db.runAsync(
+        "INSERT OR REPLACE INTO deleted_items (id, deleted_at) VALUES (?, ?)",
+        itemId,
+        nowIso,
+      );
     }
   });
   return { deleted_count: itemIds.length };
+}
+
+export interface SyncCompletionSnapshot {
+  item_id: string;
+  completed_date: string;
+  completed_at: string;
+}
+
+export async function dbExportSyncSnapshot(): Promise<{
+  items: ItemResponse[];
+  deleted_item_ids: string[];
+  completions: SyncCompletionSnapshot[];
+}> {
+  const db = await getDb();
+  const [itemRows, deletedRows, compRows] = await Promise.all([
+    db.getAllAsync<ItemRow>("SELECT * FROM captured_items"),
+    db.getAllAsync<{ id: string }>("SELECT id FROM deleted_items"),
+    db.getAllAsync<{ item_id: string; completed_date: string; completed_at: string }>(
+      "SELECT item_id, completed_date, completed_at FROM task_completions",
+    ),
+  ]);
+  return {
+    items: itemRows.map(rowToItemResponse),
+    deleted_item_ids: deletedRows.map((r) => r.id),
+    completions: compRows,
+  };
+}
+
+export async function dbApplySyncSnapshot(
+  remoteItems: ItemResponse[],
+  deletedItemIds: string[],
+  remoteCompletions: SyncCompletionSnapshot[],
+): Promise<void> {
+  const db = await getDb();
+  await db.withTransactionAsync(async () => {
+    for (const delId of deletedItemIds) {
+      await db.runAsync("DELETE FROM task_completions WHERE item_id = ?", delId);
+      await db.runAsync("DELETE FROM captured_items WHERE id = ?", delId);
+    }
+    await db.runAsync("DELETE FROM deleted_items");
+
+    for (const item of remoteItems) {
+      await db.runAsync(
+        `INSERT OR REPLACE INTO captured_items (
+          id, item_type, title, timezone, provider_used, is_all_day,
+          event_start, event_end, venue, notes, charge_date, cancel_url,
+          alert_lead_hours, is_canceled, is_completed, linked_event_id,
+          linked_task_id, deadline_at, time_limit_minutes,
+          repeat_frequency, repeat_interval, repeat_until,
+          created_at, updated_at
+        ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
+        item.id,
+        item.item_type,
+        item.title,
+        item.timezone,
+        item.provider_used,
+        item.is_all_day ? 1 : 0,
+        item.event_start,
+        item.event_end,
+        item.venue,
+        item.notes,
+        item.charge_date,
+        item.cancel_url,
+        item.alert_lead_hours,
+        item.is_canceled ? 1 : 0,
+        item.is_completed ? 1 : 0,
+        item.linked_event_id,
+        item.linked_task_id,
+        item.deadline_at,
+        item.time_limit_minutes,
+        item.repeat_frequency,
+        item.repeat_interval,
+        item.repeat_until,
+        item.created_at,
+        item.updated_at,
+      );
+    }
+
+    for (const comp of remoteCompletions) {
+      await db.runAsync(
+        "INSERT OR IGNORE INTO task_completions (id, item_id, completed_date, completed_at) VALUES (?, ?, ?, ?)",
+        Crypto.randomUUID(),
+        comp.item_id,
+        comp.completed_date,
+        comp.completed_at,
+      );
+    }
+  });
+  lastResetSyncDateYmd = null;
 }
 
 function heatLevel(count: number): number {

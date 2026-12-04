@@ -3,7 +3,7 @@ import { useFocusEffect } from "@react-navigation/native";
 import type { NativeStackScreenProps } from "@react-navigation/native-stack";
 import * as ImagePicker from "expo-image-picker";
 import * as Linking from "expo-linking";
-import React, { useCallback, useMemo, useRef, useState } from "react";
+import React, { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import {
   ActivityIndicator,
   FlatList,
@@ -54,16 +54,22 @@ import {
 } from "../services/localProofStorage";
 import {
   cancelItemNotification,
+  dismissOngoingFocusTimerNotification,
+  showOngoingFocusTimerNotification,
   syncDailyTasksReminder,
   syncItemNotification,
 } from "../services/notificationService";
 import {
+  type ActiveFocusTimer,
   getAcknowledgedMissedTaskIds,
+  getActiveFocusTimer,
   getTutorialCompleted,
   hasAnyVisionKey,
   saveAcknowledgedMissedTaskIds,
+  saveActiveFocusTimer,
   setTutorialCompleted,
 } from "../services/secureStorage";
+import { syncCloudNow } from "../services/syncService";
 import { COLORS } from "../theme/colors";
 import type {
   AnalyticsResponse,
@@ -146,6 +152,8 @@ export function HomeScreen({ navigation }: Props): React.JSX.Element {
   const [bulkBusy, setBulkBusy] = useState<boolean>(false);
   const [acknowledgedMissedIds, setAcknowledgedMissedIds] = useState<Set<string>>(() => new Set());
   const [timerTask, setTimerTask] = useState<ItemResponse | null>(null);
+  const [activeTimer, setActiveTimer] = useState<ActiveFocusTimer | null>(null);
+  const [activeTimerTick, setActiveTimerTick] = useState<number>(0);
   const [dialog, setDialog] = useState<ActiveDialogState | null>(null);
   const [toast, setToast] = useState<ToastState | null>(null);
 
@@ -177,20 +185,67 @@ export function HomeScreen({ navigation }: Props): React.JSX.Element {
     setLoadError(null);
 
     try {
+      if (isRefresh) {
+        await syncCloudNow().catch(() => undefined);
+      }
       const todayYmd = toLocalDateKey(new Date());
-      const [listResult, analyticsResult, keysConfigured, tutorialDone, ackIds] =
+      const [listResult, analyticsResult, keysConfigured, tutorialDone, ackIds, savedTimer] =
         await Promise.all([
           listItems(),
           getAnalytics().catch(() => null),
           hasAnyVisionKey(),
           getTutorialCompleted(),
           getAcknowledgedMissedTaskIds(todayYmd),
+          getActiveFocusTimer(),
         ]);
       hasLoadedOnceRef.current = true;
-      setItems(listResult.items);
+      let loadedItems = listResult.items;
+
+      if (savedTimer) {
+        const matchedTask = loadedItems.find((entry) => entry.id === savedTimer.taskId);
+        if (!matchedTask || matchedTask.is_completed) {
+          void saveActiveFocusTimer(null);
+          void dismissOngoingFocusTimerNotification();
+          setActiveTimer(null);
+        } else if (
+          savedTimer.running &&
+          savedTimer.endsAtMs !== null &&
+          savedTimer.endsAtMs <= Date.now()
+        ) {
+          // Timer finished while app was backgrounded or killed by low RAM.
+          void saveActiveFocusTimer(null);
+          void dismissOngoingFocusTimerNotification();
+          setActiveTimer(null);
+          const completed = await updateItem(matchedTask.id, { is_completed: true });
+          loadedItems = loadedItems.map((entry) =>
+            entry.id === completed.id ? completed : entry,
+          );
+          const refreshedStats = await getAnalytics().catch(() => null);
+          if (refreshedStats) {
+            setAnalytics(refreshedStats);
+          }
+          setToast({
+            message: `Timer finished! "${matchedTask.title}" marked Done.`,
+            icon: "checkmark-circle",
+          });
+        } else {
+          setActiveTimer(savedTimer);
+          if (savedTimer.running && savedTimer.endsAtMs !== null) {
+            void showOngoingFocusTimerNotification(
+              savedTimer.taskId,
+              savedTimer.taskTitle,
+              new Date(savedTimer.endsAtMs),
+            );
+          }
+        }
+      } else {
+        setActiveTimer(null);
+      }
+
+      setItems(loadedItems);
       setAcknowledgedMissedIds(new Set(ackIds));
-      void syncDailyTasksReminder(listResult.items);
-      if (analyticsResult) {
+      void syncDailyTasksReminder(loadedItems);
+      if (analyticsResult && !(savedTimer?.running && savedTimer.endsAtMs && savedTimer.endsAtMs <= Date.now())) {
         setAnalytics(analyticsResult);
       }
       setHasKeys(keysConfigured);
@@ -221,6 +276,20 @@ export function HomeScreen({ navigation }: Props): React.JSX.Element {
       void loadFeed(false);
     }, [loadFeed]),
   );
+
+  useEffect(() => {
+    if (!activeTimer?.running || timerTask !== null) {
+      return;
+    }
+    const interval = setInterval(() => {
+      if (activeTimer.endsAtMs !== null && activeTimer.endsAtMs <= Date.now()) {
+        void loadFeed(false);
+      } else {
+        setActiveTimerTick((n) => n + 1);
+      }
+    }, 1000);
+    return () => clearInterval(interval);
+  }, [activeTimer, loadFeed, timerTask]);
 
   const runExtraction = useCallback(
     async (asset: ScreenshotAssetInput, captureMode: CaptureMode) => {
@@ -1135,6 +1204,41 @@ export function HomeScreen({ navigation }: Props): React.JSX.Element {
       ) : null}
 
       <View style={styles.content}>
+        {activeTimer && timerTask === null ? (() => {
+          const secsLeft =
+            activeTimer.running && activeTimer.endsAtMs !== null
+              ? Math.max(0, Math.ceil((activeTimer.endsAtMs - Date.now()) / 1000))
+              : activeTimer.remainingSecWhenPaused;
+          const mins = Math.floor(secsLeft / 60);
+          const secs = String(secsLeft % 60).padStart(2, "0");
+          const _tick = activeTimerTick;
+          void _tick;
+          return (
+            <Pressable
+              style={styles.activeTimerBar}
+              onPress={() => {
+                const found = items.find((entry) => entry.id === activeTimer.taskId);
+                if (found) {
+                  setTimerTask(found);
+                }
+              }}
+            >
+              <View style={styles.activeTimerLeft}>
+                <Ionicons name="timer" size={16} color={COLORS.accent} />
+                <Text style={styles.activeTimerTitle} numberOfLines={1}>
+                  {activeTimer.running ? "Focusing: " : "Paused: "}
+                  {activeTimer.taskTitle}
+                </Text>
+              </View>
+              <View style={styles.activeTimerClockPill}>
+                <Text style={styles.activeTimerClockText}>
+                  {mins}:{secs}
+                </Text>
+              </View>
+            </Pressable>
+          );
+        })() : null}
+
         {extractionError ? (
           <ExtractionErrorBanner
             imageUri={extractionError.asset.uri}
@@ -1426,8 +1530,10 @@ export function HomeScreen({ navigation }: Props): React.JSX.Element {
       <FocusTimerModal
         visible={timerTask !== null}
         task={timerTask}
+        onTimerStateChange={(nextTimer) => setActiveTimer(nextTimer)}
         onCompleteTask={(task, finishedEarly) => {
           setTimerTask(null);
+          setActiveTimer(null);
           void handleToggleCompleted(task, true);
           setToast({
             message: finishedEarly
@@ -1551,6 +1657,43 @@ const styles = StyleSheet.create({
   content: {
     flex: 1,
     paddingHorizontal: 16,
+  },
+  activeTimerBar: {
+    flexDirection: "row",
+    alignItems: "center",
+    justifyContent: "space-between",
+    gap: 10,
+    backgroundColor: COLORS.surfaceDeep,
+    borderWidth: 1,
+    borderColor: COLORS.primary,
+    borderRadius: 14,
+    paddingHorizontal: 12,
+    paddingVertical: 9,
+    marginBottom: 10,
+  },
+  activeTimerLeft: {
+    flex: 1,
+    flexDirection: "row",
+    alignItems: "center",
+    gap: 8,
+  },
+  activeTimerTitle: {
+    flex: 1,
+    color: COLORS.textPrimary,
+    fontSize: 13,
+    fontWeight: "700",
+  },
+  activeTimerClockPill: {
+    backgroundColor: COLORS.primary,
+    paddingHorizontal: 10,
+    paddingVertical: 4,
+    borderRadius: 10,
+  },
+  activeTimerClockText: {
+    color: COLORS.white,
+    fontSize: 12,
+    fontWeight: "800",
+    fontVariant: ["tabular-nums"],
   },
   calendarCard: {
     backgroundColor: COLORS.surface,

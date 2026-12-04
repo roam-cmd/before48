@@ -208,3 +208,134 @@ export async function saveAcknowledgedMissedTaskIds(
     JSON.stringify({ date: todayYmd, ids }),
   );
 }
+
+
+const ACTIVE_FOCUS_TIMER_KEY = "before48_active_focus_timer";
+
+export interface ActiveFocusTimer {
+  taskId: string;
+  taskTitle: string;
+  totalSeconds: number;
+  endsAtMs: number | null;
+  remainingSecWhenPaused: number;
+  running: boolean;
+}
+
+let cachedActiveFocusTimer: ActiveFocusTimer | null | undefined;
+
+export async function getActiveFocusTimer(): Promise<ActiveFocusTimer | null> {
+  if (cachedActiveFocusTimer !== undefined) {
+    return cachedActiveFocusTimer;
+  }
+  const raw = await SecureStore.getItemAsync(ACTIVE_FOCUS_TIMER_KEY);
+  if (!raw) {
+    cachedActiveFocusTimer = null;
+    return null;
+  }
+  try {
+    const parsed: unknown = JSON.parse(raw);
+    if (
+      typeof parsed === "object" &&
+      parsed !== null &&
+      typeof (parsed as ActiveFocusTimer).taskId === "string" &&
+      typeof (parsed as ActiveFocusTimer).taskTitle === "string" &&
+      typeof (parsed as ActiveFocusTimer).totalSeconds === "number" &&
+      typeof (parsed as ActiveFocusTimer).remainingSecWhenPaused === "number" &&
+      typeof (parsed as ActiveFocusTimer).running === "boolean"
+    ) {
+      const candidate = parsed as ActiveFocusTimer;
+      const normalized: ActiveFocusTimer = {
+        taskId: candidate.taskId,
+        taskTitle: candidate.taskTitle,
+        totalSeconds: candidate.totalSeconds,
+        endsAtMs: typeof candidate.endsAtMs === "number" ? candidate.endsAtMs : null,
+        remainingSecWhenPaused: candidate.remainingSecWhenPaused,
+        running: candidate.running,
+      };
+      cachedActiveFocusTimer = normalized;
+      return normalized;
+    }
+  } catch {
+    // Ignore malformed timer state.
+  }
+  cachedActiveFocusTimer = null;
+  return null;
+}
+
+export async function saveActiveFocusTimer(timer: ActiveFocusTimer | null): Promise<void> {
+  cachedActiveFocusTimer = timer;
+  if (timer === null) {
+    await SecureStore.deleteItemAsync(ACTIVE_FOCUS_TIMER_KEY);
+  } else {
+    await SecureStore.setItemAsync(ACTIVE_FOCUS_TIMER_KEY, JSON.stringify(timer));
+  }
+}
+
+
+const CLOUD_AUTH_SESSION_KEY = "before48_cloud_auth_session";
+
+export interface CloudAuthSession {
+  token: string;
+  userId: string;
+  email: string;
+  serverUrl: string;
+  lastSyncedAt: string | null;
+}
+
+let cachedCloudSession: CloudAuthSession | null | undefined;
+
+export async function getCloudAuthSession(): Promise<CloudAuthSession | null> {
+  if (cachedCloudSession !== undefined) {
+    return cachedCloudSession;
+  }
+  const raw = await SecureStore.getItemAsync(CLOUD_AUTH_SESSION_KEY);
+  if (!raw) {
+    cachedCloudSession = null;
+    return null;
+  }
+  try {
+    const parsed: unknown = JSON.parse(raw);
+    if (
+      typeof parsed === "object" &&
+      parsed !== null &&
+      typeof (parsed as CloudAuthSession).token === "string" &&
+      typeof (parsed as CloudAuthSession).userId === "string" &&
+      typeof (parsed as CloudAuthSession).email === "string" &&
+      typeof (parsed as CloudAuthSession).serverUrl === "string"
+    ) {
+      const candidate = parsed as CloudAuthSession;
+      cachedCloudSession = {
+        token: candidate.token,
+        userId: candidate.userId,
+        email: candidate.email,
+        serverUrl: candidate.serverUrl,
+        lastSyncedAt:
+          typeof candidate.lastSyncedAt === "string" ? candidate.lastSyncedAt : null,
+      };
+      return cachedCloudSession;
+    }
+  } catch {
+    // Ignore malformed session.
+  }
+  cachedCloudSession = null;
+  return null;
+}
+
+export async function saveCloudAuthSession(
+  session: CloudAuthSession | null,
+): Promise<void> {
+  cachedCloudSession = session;
+  if (session === null) {
+    await SecureStore.deleteItemAsync(CLOUD_AUTH_SESSION_KEY);
+  } else {
+    await SecureStore.setItemAsync(CLOUD_AUTH_SESSION_KEY, JSON.stringify(session));
+  }
+}
+
+export async function updateCloudLastSyncedAt(isoTime: string): Promise<void> {
+  const current = await getCloudAuthSession();
+  if (!current) {
+    return;
+  }
+  await saveCloudAuthSession({ ...current, lastSyncedAt: isoTime });
+}

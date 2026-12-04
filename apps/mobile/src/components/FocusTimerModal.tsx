@@ -5,8 +5,15 @@ import Svg, { Circle } from "react-native-svg";
 
 import {
   cancelFocusTimerNotification,
+  dismissOngoingFocusTimerNotification,
   scheduleFocusTimerNotification,
+  showOngoingFocusTimerNotification,
 } from "../services/notificationService";
+import {
+  type ActiveFocusTimer,
+  getActiveFocusTimer,
+  saveActiveFocusTimer,
+} from "../services/secureStorage";
 import { COLORS } from "../theme/colors";
 import type { ItemResponse } from "../types/api";
 
@@ -14,6 +21,7 @@ interface FocusTimerModalProps {
   visible: boolean;
   task: ItemResponse | null;
   onCompleteTask: (task: ItemResponse, finishedEarly: boolean) => void;
+  onTimerStateChange?: (timer: ActiveFocusTimer | null) => void;
   onClose: () => void;
 }
 
@@ -33,6 +41,7 @@ export function FocusTimerModal({
   visible,
   task,
   onCompleteTask,
+  onTimerStateChange,
   onClose,
 }: FocusTimerModalProps): React.JSX.Element {
   const totalSeconds = Math.max(60, (task?.time_limit_minutes ?? 25) * 60);
@@ -45,17 +54,6 @@ export function FocusTimerModal({
   const taskRef = useRef<ItemResponse | null>(task);
   taskRef.current = task;
 
-  useEffect(() => {
-    if (visible && task) {
-      const initial = Math.max(60, (task.time_limit_minutes ?? 25) * 60);
-      setRemainingSec(initial);
-      setRunning(false);
-      setHasStarted(false);
-      endsAtMsRef.current = null;
-      completedFiredRef.current = false;
-    }
-  }, [task, visible]);
-
   const handleAutoFinish = useCallback(() => {
     if (completedFiredRef.current || !taskRef.current) {
       return;
@@ -65,9 +63,54 @@ export function FocusTimerModal({
     setRunning(false);
     setRemainingSec(0);
     const currentTask = taskRef.current;
+    void saveActiveFocusTimer(null);
+    onTimerStateChange?.(null);
+    void dismissOngoingFocusTimerNotification();
     void cancelFocusTimerNotification(currentTask.id);
     onCompleteTask(currentTask, false);
-  }, [onCompleteTask]);
+  }, [onCompleteTask, onTimerStateChange]);
+
+  useEffect(() => {
+    if (!visible || !task) {
+      return;
+    }
+    let active = true;
+    completedFiredRef.current = false;
+    const initial = Math.max(60, (task.time_limit_minutes ?? 25) * 60);
+
+    void getActiveFocusTimer().then((saved) => {
+      if (!active) {
+        return;
+      }
+      if (saved && saved.taskId === task.id) {
+        if (saved.running && saved.endsAtMs !== null) {
+          const left = Math.max(0, Math.ceil((saved.endsAtMs - Date.now()) / 1000));
+          if (left <= 0) {
+            handleAutoFinish();
+            return;
+          }
+          endsAtMsRef.current = saved.endsAtMs;
+          setRemainingSec(left);
+          setHasStarted(true);
+          setRunning(true);
+          return;
+        }
+        endsAtMsRef.current = null;
+        setRemainingSec(Math.max(1, saved.remainingSecWhenPaused));
+        setHasStarted(true);
+        setRunning(false);
+        return;
+      }
+      setRemainingSec(initial);
+      setRunning(false);
+      setHasStarted(false);
+      endsAtMsRef.current = null;
+    });
+
+    return () => {
+      active = false;
+    };
+  }, [handleAutoFinish, task, visible]);
 
   useEffect(() => {
     if (!visible || !running) {
@@ -104,19 +147,43 @@ export function FocusTimerModal({
     endsAtMsRef.current = endsAt;
     setHasStarted(true);
     setRunning(true);
-    void scheduleFocusTimerNotification(task.id, task.title, new Date(endsAt));
+    const persisted: ActiveFocusTimer = {
+      taskId: task.id,
+      taskTitle: task.title,
+      totalSeconds,
+      endsAtMs: endsAt,
+      remainingSecWhenPaused: remainingSec,
+      running: true,
+    };
+    void saveActiveFocusTimer(persisted);
+    onTimerStateChange?.(persisted);
+    const endDate = new Date(endsAt);
+    void showOngoingFocusTimerNotification(task.id, task.title, endDate);
+    void scheduleFocusTimerNotification(task.id, task.title, endDate);
   };
 
   const handlePause = () => {
     if (!task) {
       return;
     }
+    let left = remainingSec;
     if (endsAtMsRef.current !== null) {
-      const left = Math.max(0, Math.ceil((endsAtMsRef.current - Date.now()) / 1000));
+      left = Math.max(0, Math.ceil((endsAtMsRef.current - Date.now()) / 1000));
       setRemainingSec(left);
     }
     endsAtMsRef.current = null;
     setRunning(false);
+    const persisted: ActiveFocusTimer = {
+      taskId: task.id,
+      taskTitle: task.title,
+      totalSeconds,
+      endsAtMs: null,
+      remainingSecWhenPaused: left,
+      running: false,
+    };
+    void saveActiveFocusTimer(persisted);
+    onTimerStateChange?.(persisted);
+    void dismissOngoingFocusTimerNotification();
     void cancelFocusTimerNotification(task.id);
   };
 
@@ -127,6 +194,9 @@ export function FocusTimerModal({
     completedFiredRef.current = true;
     endsAtMsRef.current = null;
     setRunning(false);
+    void saveActiveFocusTimer(null);
+    onTimerStateChange?.(null);
+    void dismissOngoingFocusTimerNotification();
     void cancelFocusTimerNotification(task.id);
     onCompleteTask(task, true);
   };
@@ -135,8 +205,16 @@ export function FocusTimerModal({
     if (task) {
       void cancelFocusTimerNotification(task.id);
     }
+    void dismissOngoingFocusTimerNotification();
+    void saveActiveFocusTimer(null);
+    onTimerStateChange?.(null);
     endsAtMsRef.current = null;
     setRunning(false);
+    onClose();
+  };
+
+  const handleMinimize = () => {
+    // Keeps timer alive in storage + notification drawer when closing modal or leaving app.
     onClose();
   };
 
@@ -152,7 +230,7 @@ export function FocusTimerModal({
       transparent
       statusBarTranslucent
       animationType="fade"
-      onRequestClose={handleStopAndClose}
+      onRequestClose={handleMinimize}
     >
       <View style={styles.backdrop}>
         <View style={styles.card}>
@@ -161,8 +239,8 @@ export function FocusTimerModal({
               <Ionicons name="timer-outline" size={14} color={COLORS.accent} />
               <Text style={styles.badgeText}>Focus Timer</Text>
             </View>
-            <Pressable onPress={handleStopAndClose} hitSlop={10}>
-              <Ionicons name="close" size={22} color={COLORS.accent} />
+            <Pressable onPress={handleMinimize} hitSlop={10}>
+              <Ionicons name="chevron-down" size={22} color={COLORS.accent} />
             </Pressable>
           </View>
 

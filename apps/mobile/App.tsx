@@ -47,11 +47,20 @@ export default function App(): React.JSX.Element {
 
     const sub = Notifications.addNotificationResponseReceivedListener((response) => {
       const data = response.notification.request.content.data;
+      const openTimer =
+        typeof data === "object" && data !== null && "openTimer" in data
+          ? Boolean(data.openTimer)
+          : false;
       const itemId =
         typeof data === "object" && data !== null && "itemId" in data
           ? data.itemId
           : null;
-      if (typeof itemId === "string" && navigationRef.isReady()) {
+      if (!navigationRef.isReady()) {
+        return;
+      }
+      if (openTimer) {
+        navigationRef.navigate("Home");
+      } else if (typeof itemId === "string") {
         navigationRef.navigate("ItemDetail", { itemId });
       }
     });
