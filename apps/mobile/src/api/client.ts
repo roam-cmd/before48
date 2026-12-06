@@ -13,6 +13,7 @@ import {
   extractScreenshotOnDevice,
   LocalVisionError,
 } from "../services/localVisionService";
+import { triggerBackgroundCloudSync } from "../services/syncService";
 import type {
   AnalyticsResponse,
   CaptureMode,
@@ -93,7 +94,7 @@ export async function extractScreenshot(
   const preview = await extractScreenshotPreview(asset, captureMode);
   const first = preview.items[0];
   const isKill = first.item_type === "kill_switch";
-  return dbCreateItem(
+  const created = await dbCreateItem(
     {
       item_type: first.item_type,
       title: first.title,
@@ -111,13 +112,17 @@ export async function extractScreenshot(
     },
     preview.provider_used,
   );
+  triggerBackgroundCloudSync();
+  return created;
 }
 
 export async function createItemsBatch(
   payload: ItemBatchCreateRequest,
   providerUsed: string | null = null,
 ): Promise<ItemListResponse> {
-  return dbCreateItemsBatch(payload.items, providerUsed);
+  const result = await dbCreateItemsBatch(payload.items, providerUsed);
+  triggerBackgroundCloudSync();
+  return result;
 }
 
 export async function getAnalytics(): Promise<AnalyticsResponse> {
@@ -139,24 +144,31 @@ export async function createItem(
   payload: ItemCreateRequest,
   providerUsed: string | null = null,
 ): Promise<ItemResponse> {
-  return dbCreateItem(payload, providerUsed);
+  const created = await dbCreateItem(payload, providerUsed);
+  triggerBackgroundCloudSync();
+  return created;
 }
 
 export async function updateItem(
   itemId: string,
   payload: ItemUpdateRequest,
 ): Promise<ItemResponse> {
-  return dbUpdateItem(itemId, payload);
+  const updated = await dbUpdateItem(itemId, payload);
+  triggerBackgroundCloudSync();
+  return updated;
 }
 
 export async function deleteItem(itemId: string): Promise<void> {
-  return dbDeleteItem(itemId);
+  await dbDeleteItem(itemId);
+  triggerBackgroundCloudSync();
 }
 
 export async function bulkDeleteItems(
   itemIds: string[],
 ): Promise<{ deleted_count: number }> {
-  return dbDeleteItemsBulk(itemIds);
+  const result = await dbDeleteItemsBulk(itemIds);
+  triggerBackgroundCloudSync();
+  return result;
 }
 
 export async function fetchItemIcs(

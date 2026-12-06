@@ -150,6 +150,7 @@ export interface DayActivityItem {
   id: string;
   title: string;
   item_type: ItemType;
+  is_deleted?: boolean;
 }
 
 export interface DayActivityDetail {

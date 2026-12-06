@@ -133,7 +133,13 @@ export async function logoutCloudAccount(): Promise<void> {
   await saveCloudAuthSession(null);
 }
 
-export async function syncCloudNow(): Promise<{
+let inFlightSync: Promise<{
+  synced: boolean;
+  syncedAt: string | null;
+  itemCount: number;
+}> | null = null;
+
+async function runSyncCloudInternal(): Promise<{
   synced: boolean;
   syncedAt: string | null;
   itemCount: number;
@@ -213,4 +219,31 @@ export async function syncCloudNow(): Promise<{
     syncedAt: syncBody.server_time,
     itemCount: remoteItems.length,
   };
+}
+
+export async function syncCloudNow(): Promise<{
+  synced: boolean;
+  syncedAt: string | null;
+  itemCount: number;
+}> {
+  if (inFlightSync) {
+    return inFlightSync;
+  }
+  const job = runSyncCloudInternal().finally(() => {
+    if (inFlightSync === job) {
+      inFlightSync = null;
+    }
+  });
+  inFlightSync = job;
+  return job;
+}
+
+export function triggerBackgroundCloudSync(onSynced?: () => void): void {
+  void syncCloudNow()
+    .then((res) => {
+      if (res.synced && onSynced) {
+        onSynced();
+      }
+    })
+    .catch(() => undefined);
 }

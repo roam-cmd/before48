@@ -6,6 +6,7 @@ import * as Linking from "expo-linking";
 import React, { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import {
   ActivityIndicator,
+  AppState,
   FlatList,
   Modal,
   Pressable,
@@ -69,7 +70,7 @@ import {
   saveActiveFocusTimer,
   setTutorialCompleted,
 } from "../services/secureStorage";
-import { syncCloudNow } from "../services/syncService";
+import { syncCloudNow, triggerBackgroundCloudSync } from "../services/syncService";
 import { COLORS } from "../theme/colors";
 import type {
   AnalyticsResponse,
@@ -276,6 +277,22 @@ export function HomeScreen({ navigation }: Props): React.JSX.Element {
       void loadFeed(false);
     }, [loadFeed]),
   );
+
+  useEffect(() => {
+    triggerBackgroundCloudSync(() => {
+      void loadFeed(false);
+    });
+    let prevState = AppState.currentState;
+    const sub = AppState.addEventListener("change", (nextState) => {
+      if (prevState !== "active" && nextState === "active") {
+        triggerBackgroundCloudSync(() => {
+          void loadFeed(false);
+        });
+      }
+      prevState = nextState;
+    });
+    return () => sub.remove();
+  }, [loadFeed]);
 
   useEffect(() => {
     if (!activeTimer?.running || timerTask !== null) {

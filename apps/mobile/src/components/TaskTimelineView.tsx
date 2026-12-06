@@ -61,7 +61,15 @@ function TaskTimelineViewComponent({
   onStartTimer,
   onClearDone,
 }: TaskTimelineViewProps): React.JSX.Element {
-  const { missedTasks, linkedGroups, activeSections, doneTasks, childrenByTaskId } = useMemo(() => {
+  const {
+    missedTasks,
+    linkedGroups,
+    activeSections,
+    doneTasks,
+    allDoneTasks,
+    activeChildrenByTaskId,
+    doneChildrenByTaskId,
+  } = useMemo(() => {
     const reasons = missedTaskReasons ?? {};
     const eventById = new Map<string, ItemResponse>();
     for (const ev of events) {
@@ -69,30 +77,42 @@ function TaskTimelineViewComponent({
     }
 
     const activeTaskById = new Map<string, ItemResponse>();
+    const doneTaskById = new Map<string, ItemResponse>();
     for (const t of tasks) {
-      if (!t.is_completed) {
+      if (t.is_completed) {
+        doneTaskById.set(t.id, t);
+      } else {
         activeTaskById.set(t.id, t);
       }
     }
 
-    const childMap = new Map<string, ItemResponse[]>();
-    const nestedChildIds = new Set<string>();
+    const activeChildMap = new Map<string, ItemResponse[]>();
+    const nestedActiveChildIds = new Set<string>();
+    const doneChildMap = new Map<string, ItemResponse[]>();
+    const nestedDoneChildIds = new Set<string>();
+
     for (const t of tasks) {
-      if (
-        !t.is_completed &&
-        t.linked_task_id &&
-        t.linked_task_id !== t.id &&
-        activeTaskById.has(t.linked_task_id)
-      ) {
-        // Guard against 2-node cycles
+      if (!t.linked_task_id || t.linked_task_id === t.id) {
+        continue;
+      }
+      if (!t.is_completed && activeTaskById.has(t.linked_task_id)) {
         const parentTask = activeTaskById.get(t.linked_task_id);
         if (parentTask?.linked_task_id === t.id) {
           continue;
         }
-        const list = childMap.get(t.linked_task_id) ?? [];
+        const list = activeChildMap.get(t.linked_task_id) ?? [];
         list.push(t);
-        childMap.set(t.linked_task_id, list);
-        nestedChildIds.add(t.id);
+        activeChildMap.set(t.linked_task_id, list);
+        nestedActiveChildIds.add(t.id);
+      } else if (t.is_completed && doneTaskById.has(t.linked_task_id)) {
+        const parentTask = doneTaskById.get(t.linked_task_id);
+        if (parentTask?.linked_task_id === t.id) {
+          continue;
+        }
+        const list = doneChildMap.get(t.linked_task_id) ?? [];
+        list.push(t);
+        doneChildMap.set(t.linked_task_id, list);
+        nestedDoneChildIds.add(t.id);
       }
     }
 
@@ -102,15 +122,19 @@ function TaskTimelineViewComponent({
     const weekly: ItemResponse[] = [];
     const monthlyYearly: ItemResponse[] = [];
     const oneTime: ItemResponse[] = [];
-    const done: ItemResponse[] = [];
+    const doneRoots: ItemResponse[] = [];
+    const allDone: ItemResponse[] = [];
 
     for (const task of tasks) {
       if (task.is_completed) {
-        done.push(task);
+        allDone.push(task);
+        if (!nestedDoneChildIds.has(task.id)) {
+          doneRoots.push(task);
+        }
         continue;
       }
 
-      if (nestedChildIds.has(task.id)) {
+      if (nestedActiveChildIds.has(task.id)) {
         continue;
       }
 
@@ -164,8 +188,10 @@ function TaskTimelineViewComponent({
       missedTasks: missed,
       linkedGroups: Array.from(grouped.values()),
       activeSections: sections,
-      doneTasks: done,
-      childrenByTaskId: childMap,
+      doneTasks: doneRoots,
+      allDoneTasks: allDone,
+      activeChildrenByTaskId: activeChildMap,
+      doneChildrenByTaskId: doneChildMap,
     };
   }, [acknowledgedMissedIds, events, missedTaskReasons, tasks]);
 
@@ -183,7 +209,10 @@ function TaskTimelineViewComponent({
     const isMissed = Boolean(missedReason);
     const nodeColor = getTaskNodeColor(task, isMissed);
     const source = imageSources[task.id] ?? null;
-    const subTasks = depth < 2 && !task.is_completed ? (childrenByTaskId.get(task.id) ?? []) : [];
+    const subTasks =
+      depth < 2
+        ? ((task.is_completed ? doneChildrenByTaskId : activeChildrenByTaskId).get(task.id) ?? [])
+        : [];
 
     return (
       <View key={task.id} style={depth > 0 ? styles.subTaskIndent : undefined}>
@@ -377,13 +406,13 @@ function TaskTimelineViewComponent({
             <View style={styles.doneTitleWrap}>
               <Ionicons name="checkmark-circle" size={14} color={COLORS.doneGreen} />
               <Text style={[styles.sectionHeading, styles.doneHeading]}>
-                Done ({doneTasks.length})
+                Done ({allDoneTasks.length})
               </Text>
             </View>
             {!selectionMode && onClearDone ? (
               <Pressable
                 style={styles.clearDoneBtn}
-                onPress={() => onClearDone(doneTasks)}
+                onPress={() => onClearDone(allDoneTasks)}
               >
                 <Ionicons name="trash-outline" size={12} color="#FDA4AF" />
                 <Text style={styles.clearDoneText}>Clear Done</Text>

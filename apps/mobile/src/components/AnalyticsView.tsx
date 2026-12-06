@@ -1,7 +1,15 @@
 import { Ionicons } from "@expo/vector-icons";
 import React, { useMemo, useState } from "react";
-import { Modal, Pressable, ScrollView, StyleSheet, Text, View } from "react-native";
-import Svg, { Circle, Line, Rect, Text as SvgText } from "react-native-svg";
+import {
+  Modal,
+  Pressable,
+  ScrollView,
+  StyleSheet,
+  Text,
+  useWindowDimensions,
+  View,
+} from "react-native";
+import Svg, { Line, Rect, Text as SvgText } from "react-native-svg";
 
 import { COLORS } from "../theme/colors";
 import type { AnalyticsResponse, HeatmapDay } from "../types/api";
@@ -19,12 +27,30 @@ const HEATMAP_COLORS = [
   "#93B1A6", // level 4
 ] as const;
 
-const CELL_SIZE = 16;
-const CELL_GAP = 4;
-const LEFT_AXIS_W = 30;
+const MISSED_COLORS = [
+  "#5C1D2A", // 1 missed
+  "#881337", // 2 missed
+  "#BE123C", // 3-4 missed
+  "#F43F5E", // 5+ missed
+] as const;
+
+const LEFT_AXIS_W = 28;
 const TOP_AXIS_H = 18;
 const WEEKS = 12;
 const DAYS_PER_WEEK = 7;
+
+function getMissedColor(missed: number): string {
+  if (missed <= 1) {
+    return MISSED_COLORS[0];
+  }
+  if (missed === 2) {
+    return MISSED_COLORS[1];
+  }
+  if (missed <= 4) {
+    return MISSED_COLORS[2];
+  }
+  return MISSED_COLORS[3];
+}
 
 function formatShortTooltipDate(ymd: string): string {
   const parsed = new Date(`${ymd}T00:00:00`);
@@ -38,6 +64,7 @@ function AnalyticsViewComponent({
   analytics,
   onPressItemId,
 }: AnalyticsViewProps): React.JSX.Element {
+  const { width: windowWidth } = useWindowDimensions();
   const [selectedDay, setSelectedDay] = useState<HeatmapDay | null>(null);
   const [breakdownOpen, setBreakdownOpen] = useState<boolean>(false);
 
@@ -74,14 +101,22 @@ function AnalyticsViewComponent({
     );
   }
 
-  const gridWidth = LEFT_AXIS_W + WEEKS * (CELL_SIZE + CELL_GAP);
-  const gridHeight = TOP_AXIS_H + DAYS_PER_WEEK * (CELL_SIZE + CELL_GAP);
+  const isCompact = windowWidth < 380;
+  const cardInnerWidth = Math.max(220, windowWidth - 60);
+  const cellGap = isCompact ? 3 : 4;
+  const cellSize = Math.max(
+    11,
+    Math.min(18, Math.floor((cardInnerWidth - LEFT_AXIS_W - (WEEKS - 1) * cellGap) / WEEKS)),
+  );
+  const cellStep = cellSize + cellGap;
+  const gridWidth = LEFT_AXIS_W + WEEKS * cellSize + (WEEKS - 1) * cellGap;
+  const gridHeight = TOP_AXIS_H + DAYS_PER_WEEK * cellSize + (DAYS_PER_WEEK - 1) * cellGap;
 
   const maxWeekly = Math.max(
     1,
     ...analytics.weekly_bars.map((b) => Math.max(b.completed, b.missed)),
   );
-  const barChartW = 290;
+  const barChartW = Math.max(220, Math.min(340, cardInnerWidth));
   const barChartH = 112;
   const barTopPad = 14;
   const barBottomPad = 24;
@@ -94,29 +129,92 @@ function AnalyticsViewComponent({
       <View style={styles.kpiRow}>
         <View style={styles.kpiCard}>
           <View style={styles.kpiIconRow}>
-            <Ionicons name="checkmark-done-outline" size={16} color={COLORS.doneGreen} />
-            <Text style={styles.kpiLabel}>Done Today</Text>
+            <Ionicons name="checkmark-done-outline" size={14} color={COLORS.doneGreen} />
+            <Text
+              style={styles.kpiLabel}
+              numberOfLines={1}
+              adjustsFontSizeToFit
+              minimumFontScale={0.72}
+            >
+              Done Today
+            </Text>
           </View>
-          <Text style={styles.kpiValue}>{analytics.done_today}</Text>
-          <Text style={styles.kpiSub}>{analytics.total_tasks_completed} total</Text>
+          <Text
+            style={styles.kpiValue}
+            numberOfLines={1}
+            adjustsFontSizeToFit
+            minimumFontScale={0.75}
+          >
+            {analytics.done_today}
+          </Text>
+          <Text
+            style={styles.kpiSub}
+            numberOfLines={1}
+            adjustsFontSizeToFit
+            minimumFontScale={0.75}
+          >
+            {analytics.total_tasks_completed} total
+          </Text>
         </View>
 
         <View style={styles.kpiCard}>
           <View style={styles.kpiIconRow}>
-            <Ionicons name="flame-outline" size={16} color={COLORS.overdueAmber} />
-            <Text style={styles.kpiLabel}>Streak</Text>
+            <Ionicons name="flame-outline" size={14} color={COLORS.overdueAmber} />
+            <Text
+              style={styles.kpiLabel}
+              numberOfLines={1}
+              adjustsFontSizeToFit
+              minimumFontScale={0.72}
+            >
+              Streak
+            </Text>
           </View>
-          <Text style={styles.kpiValue}>{analytics.current_streak_days}d</Text>
-          <Text style={styles.kpiSub}>{analytics.weekly_completion_rate}% this wk</Text>
+          <Text
+            style={styles.kpiValue}
+            numberOfLines={1}
+            adjustsFontSizeToFit
+            minimumFontScale={0.75}
+          >
+            {analytics.current_streak_days}d
+          </Text>
+          <Text
+            style={styles.kpiSub}
+            numberOfLines={1}
+            adjustsFontSizeToFit
+            minimumFontScale={0.75}
+          >
+            {analytics.weekly_completion_rate}% this wk
+          </Text>
         </View>
 
         <View style={styles.kpiCard}>
           <View style={styles.kpiIconRow}>
-            <Ionicons name="calendar-outline" size={16} color={COLORS.eventBlue} />
-            <Text style={styles.kpiLabel}>Upcoming</Text>
+            <Ionicons name="calendar-outline" size={14} color={COLORS.eventBlue} />
+            <Text
+              style={styles.kpiLabel}
+              numberOfLines={1}
+              adjustsFontSizeToFit
+              minimumFontScale={0.72}
+            >
+              Upcoming
+            </Text>
           </View>
-          <Text style={styles.kpiValue}>{analytics.upcoming_events_count}</Text>
-          <Text style={styles.kpiSub}>{analytics.active_kill_switches_count} bills</Text>
+          <Text
+            style={styles.kpiValue}
+            numberOfLines={1}
+            adjustsFontSizeToFit
+            minimumFontScale={0.75}
+          >
+            {analytics.upcoming_events_count}
+          </Text>
+          <Text
+            style={styles.kpiSub}
+            numberOfLines={1}
+            adjustsFontSizeToFit
+            minimumFontScale={0.75}
+          >
+            {analytics.active_kill_switches_count} bills
+          </Text>
         </View>
       </View>
 
@@ -146,7 +244,7 @@ function AnalyticsViewComponent({
             {monthLabels.map((m) => (
               <SvgText
                 key={`${m.col}-${m.label}`}
-                x={LEFT_AXIS_W + m.col * (CELL_SIZE + CELL_GAP)}
+                x={LEFT_AXIS_W + m.col * cellStep}
                 y={12}
                 fontSize={10}
                 fill={COLORS.accent}
@@ -164,7 +262,7 @@ function AnalyticsViewComponent({
               <SvgText
                 key={axis.text}
                 x={0}
-                y={TOP_AXIS_H + axis.row * (CELL_SIZE + CELL_GAP) + 12}
+                y={TOP_AXIS_H + axis.row * cellStep + Math.round(cellSize * 0.72)}
                 fontSize={10}
                 fill={COLORS.textMuted}
                 fontWeight="600"
@@ -176,49 +274,44 @@ function AnalyticsViewComponent({
             {analytics.heatmap.map((day, idx) => {
               const col = Math.floor(idx / DAYS_PER_WEEK);
               const row = idx % DAYS_PER_WEEK;
-              const x = LEFT_AXIS_W + col * (CELL_SIZE + CELL_GAP);
-              const y = TOP_AXIS_H + row * (CELL_SIZE + CELL_GAP);
-              const fill = HEATMAP_COLORS[Math.min(4, Math.max(0, day.level))];
+              const x = LEFT_AXIS_W + col * cellStep;
+              const y = TOP_AXIS_H + row * cellStep;
+              const hasMissed = day.missed > 0;
+              const fill = hasMissed
+                ? getMissedColor(day.missed)
+                : HEATMAP_COLORS[Math.min(4, Math.max(0, day.level))];
               const isSelected = selectedDay?.date === day.date;
               return (
-                <React.Fragment key={day.date}>
-                  <Rect
-                    x={x}
-                    y={y}
-                    width={CELL_SIZE}
-                    height={CELL_SIZE}
-                    rx={4}
-                    ry={4}
-                    fill={fill}
-                    stroke={isSelected ? COLORS.white : COLORS.border}
-                    strokeWidth={isSelected ? 1.5 : 0.6}
-                    onPress={() => setSelectedDay(day)}
-                  />
-                  {day.missed > 0 ? (
-                    <Circle
-                      cx={x + CELL_SIZE - 3.5}
-                      cy={y + 3.5}
-                      r={2.2}
-                      fill={COLORS.killSwitchRed}
-                    />
-                  ) : null}
-                </React.Fragment>
+                <Rect
+                  key={day.date}
+                  x={x}
+                  y={y}
+                  width={cellSize}
+                  height={cellSize}
+                  rx={3.5}
+                  ry={3.5}
+                  fill={fill}
+                  stroke={isSelected ? COLORS.white : hasMissed ? "#9F1239" : COLORS.border}
+                  strokeWidth={isSelected ? 1.5 : 0.6}
+                  onPress={() => setSelectedDay(day)}
+                />
               );
             })}
           </Svg>
         </View>
 
         <View style={styles.heatmapLegend}>
-          <View style={styles.missedLegendItem}>
-            <View style={styles.missedLegendDot} />
+          <View style={styles.scaleLegendRow}>
             <Text style={styles.legendText}>Missed</Text>
+            {MISSED_COLORS.map((color) => (
+              <View key={color} style={[styles.legendSwatch, { backgroundColor: color }]} />
+            ))}
           </View>
           <View style={styles.scaleLegendRow}>
-            <Text style={styles.legendText}>Less</Text>
+            <Text style={styles.legendText}>Done</Text>
             {HEATMAP_COLORS.map((color) => (
               <View key={color} style={[styles.legendSwatch, { backgroundColor: color }]} />
             ))}
-            <Text style={styles.legendText}>More</Text>
           </View>
         </View>
       </View>
@@ -406,6 +499,7 @@ function AnalyticsViewComponent({
                           <Pressable
                             key={`m-${entry.id}-${idx}`}
                             style={styles.modalRow}
+                            disabled={Boolean(entry.is_deleted)}
                             onPress={() => {
                               setBreakdownOpen(false);
                               onPressItemId?.(entry.id);
@@ -419,11 +513,15 @@ function AnalyticsViewComponent({
                             <Text style={styles.modalRowTitle} numberOfLines={1}>
                               {entry.title}
                             </Text>
-                            <Ionicons
-                              name="chevron-forward"
-                              size={14}
-                              color={COLORS.textMuted}
-                            />
+                            {entry.is_deleted ? (
+                              <Text style={styles.deletedTag}>Deleted</Text>
+                            ) : (
+                              <Ionicons
+                                name="chevron-forward"
+                                size={14}
+                                color={COLORS.textMuted}
+                              />
+                            )}
                           </Pressable>
                         ))}
                       </View>
@@ -438,6 +536,7 @@ function AnalyticsViewComponent({
                           <Pressable
                             key={`d-${entry.id}-${idx}`}
                             style={styles.modalRow}
+                            disabled={Boolean(entry.is_deleted)}
                             onPress={() => {
                               setBreakdownOpen(false);
                               onPressItemId?.(entry.id);
@@ -451,11 +550,15 @@ function AnalyticsViewComponent({
                             <Text style={styles.modalRowTitle} numberOfLines={1}>
                               {entry.title}
                             </Text>
-                            <Ionicons
-                              name="chevron-forward"
-                              size={14}
-                              color={COLORS.textMuted}
-                            />
+                            {entry.is_deleted ? (
+                              <Text style={styles.deletedTag}>Deleted</Text>
+                            ) : (
+                              <Ionicons
+                                name="chevron-forward"
+                                size={14}
+                                color={COLORS.textMuted}
+                              />
+                            )}
                           </Pressable>
                         ))}
                       </View>
@@ -488,30 +591,34 @@ const styles = StyleSheet.create({
   },
   kpiRow: {
     flexDirection: "row",
-    gap: 10,
+    gap: 8,
   },
   kpiCard: {
     flex: 1,
+    minWidth: 0,
+    overflow: "hidden",
     backgroundColor: COLORS.surface,
     borderWidth: 1,
     borderColor: COLORS.border,
     borderRadius: 18,
-    padding: 12,
+    paddingHorizontal: 10,
+    paddingVertical: 11,
     gap: 4,
   },
   kpiIconRow: {
     flexDirection: "row",
     alignItems: "center",
-    gap: 5,
+    gap: 4,
   },
   kpiLabel: {
+    flexShrink: 1,
     color: COLORS.accent,
     fontSize: 11,
     fontWeight: "700",
   },
   kpiValue: {
     color: COLORS.textPrimary,
-    fontSize: 24,
+    fontSize: 22,
     fontWeight: "800",
   },
   kpiSub: {
@@ -572,25 +679,22 @@ const styles = StyleSheet.create({
   },
   heatmapLegend: {
     flexDirection: "row",
+    flexWrap: "wrap",
     alignItems: "center",
     justifyContent: "space-between",
+    rowGap: 6,
+    columnGap: 10,
     marginTop: 8,
   },
   scaleLegendRow: {
     flexDirection: "row",
     alignItems: "center",
-    gap: 5,
+    gap: 4,
   },
   missedLegendItem: {
     flexDirection: "row",
     alignItems: "center",
     gap: 5,
-  },
-  missedLegendDot: {
-    width: 7,
-    height: 7,
-    borderRadius: 4,
-    backgroundColor: COLORS.killSwitchRed,
   },
   barLegendRow: {
     flexDirection: "row",
@@ -703,5 +807,14 @@ const styles = StyleSheet.create({
     color: COLORS.textPrimary,
     fontSize: 13.5,
     fontWeight: "600",
+  },
+  deletedTag: {
+    color: COLORS.textMuted,
+    fontSize: 10.5,
+    fontWeight: "700",
+    backgroundColor: COLORS.surface,
+    paddingHorizontal: 7,
+    paddingVertical: 2,
+    borderRadius: 6,
   },
 });

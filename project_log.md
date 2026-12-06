@@ -509,3 +509,40 @@
 ### Verification
 - `cd apps/mobile && npm run typecheck && npm run lint && npm test` — 0 errors, 23/23 passed
 - `cd apps/mobile && npx expo export --platform android` — bundled cleanly (1544 modules)
+
+---
+
+## 2026-12-05 — Done Section Sub-Task Nesting & Soft-Delete Analytics Preservation
+
+### What Changed
+- **Nested Sub-Tasks in Done Section (`apps/mobile/src/components/TaskTimelineView.tsx`):**
+  - Added `doneChildrenByTaskId` so when both a parent task and its connected sub-task(s) are marked **Done**, they preserve the exact same indented tree-branch appearance in the **Done** section as when active (and `Done (N)` / `Clear Done` include all nested done tasks).
+- **Preserve Historical Analytics When Deleting Tasks (`apps/mobile/src/services/localDb.ts`, `AnalyticsView.tsx`, `types/api.ts`):**
+  - Added soft-delete (`deleted_at`) on `captured_items` so deleting a task removes it from all active lists/calendar/sync while keeping its historical `task_completions` and strictly past missed days intact in the 12-week Heatmap, 7-day bar chart, and Day Breakdown modal (stopping missed tracking on the deletion date).
+  - Updated the Day Breakdown modal in `AnalyticsView.tsx` to label archived rows with a `"Deleted"` tag instead of a clickable chevron.
+
+### Verification
+- `cd apps/mobile && npm run typecheck && npm run lint && npm test` — 0 errors, 23/23 Vitest tests passed
+
+
+---
+
+## 2026-12-06 — Responsive Progress UI, Automatic Multi-Device Cloud Sync, and Red Missed-Intensity Heatmap
+
+### What Changed
+- **Responsive Analytics Layout (`apps/mobile/src/components/AnalyticsView.tsx`):**
+  - Switched Heatmap cell sizing and 7-day Bar Chart width to dynamic `useWindowDimensions()` calculations so charts scale cleanly on compact Android screens.
+  - Added `minWidth: 0`, `overflow: "hidden"`, `numberOfLines={1}`, and `adjustsFontSizeToFit` on KPI card labels/values/subtitles so `"Done Today"`, `"Streak"`, and `"Upcoming"` never clip or overflow on narrower phones or larger system font scales.
+- **Full-Box Red Missed-Intensity Heatmap (`apps/mobile/src/components/AnalyticsView.tsx`):**
+  - Replaced the small missed corner dot with a 4-level crimson/red intensity scale (`MISSED_COLORS`: `1`, `2`, `3–4`, `5+` missed) that fills the entire heatmap square whenever `day.missed > 0` (opposite of GitHub: more missed = brighter red), while keeping the 5-level teal scale when `day.missed === 0`.
+  - Updated the Heatmap legend to show both **Missed** (red scale) and **Done** (teal scale) with responsive wrapping.
+- **Automatic Multi-Device Cloud Sync (`apps/mobile/src/services/syncService.ts`, `localDb.ts`, `api/client.ts`, `screens/HomeScreen.tsx`, `apps/api/app/routers/sync.py`):**
+  - Added `inFlightSync` serialization lock and `triggerBackgroundCloudSync()` in `syncService.ts` to prevent overlapping SQLite transaction races.
+  - Wired automatic background cloud push after every create, batch create, edit, complete, and delete mutation in `apps/mobile/src/api/client.ts`.
+  - Wired automatic background cloud pull on app launch and whenever `AppState` returns to `"active"` in `apps/mobile/src/screens/HomeScreen.tsx` so other signed-in phones refresh automatically without manual pull-to-refresh or Settings → Sync Now.
+  - Explicitly set `deleted_at = NULL` for active remote items in `dbApplySyncSnapshot` (`localDb.ts`) and preserved `TaskCompletion` history on soft-deleted tombstones in `apps/api/app/routers/sync.py`.
+
+### Verification
+- `cd apps/mobile && npm run typecheck && npm run lint && npm test` — 0 errors, 23/23 Vitest tests passed
+- `cd apps/api && uv run ruff check . && uv run pytest -v` — 0 errors, 28/28 pytest tests passed
+- `cd apps/mobile && npx expo export --platform android` — bundled cleanly (1544 modules)

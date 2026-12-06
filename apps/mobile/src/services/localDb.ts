@@ -60,6 +60,7 @@ interface AnalyticsItemRow {
   repeat_interval: number;
   repeat_until: string | null;
   created_at: string;
+  deleted_at: string | null;
 }
 
 let dbPromise: Promise<SQLite.SQLiteDatabase> | null = null;
@@ -99,7 +100,8 @@ async function getDb(): Promise<SQLite.SQLiteDatabase> {
           repeat_interval INTEGER NOT NULL DEFAULT 1,
           repeat_until TEXT,
           created_at TEXT NOT NULL,
-          updated_at TEXT NOT NULL
+          updated_at TEXT NOT NULL,
+          deleted_at TEXT
         );
         CREATE TABLE IF NOT EXISTS task_completions (
           id TEXT PRIMARY KEY NOT NULL,
@@ -128,6 +130,7 @@ async function getDb(): Promise<SQLite.SQLiteDatabase> {
         "ALTER TABLE captured_items ADD COLUMN linked_task_id TEXT",
         "ALTER TABLE captured_items ADD COLUMN deadline_at TEXT",
         "ALTER TABLE captured_items ADD COLUMN time_limit_minutes INTEGER",
+        "ALTER TABLE captured_items ADD COLUMN deleted_at TEXT",
       ]) {
         try {
           await db.execAsync(ddl);
@@ -318,7 +321,7 @@ export async function dbListItems(params?: {
   includeCanceled?: boolean;
 }): Promise<ItemListResponse> {
   const db = await getDb();
-  const clauses: string[] = [];
+  const clauses: string[] = ["deleted_at IS NULL"];
   const args: (string | number)[] = [];
 
   if (params?.itemType) {
@@ -341,7 +344,7 @@ export async function dbListItems(params?: {
 export async function dbGetItem(itemId: string): Promise<ItemResponse> {
   const db = await getDb();
   const row = await db.getFirstAsync<ItemRow>(
-    "SELECT * FROM captured_items WHERE id = ?",
+    "SELECT * FROM captured_items WHERE id = ? AND deleted_at IS NULL",
     itemId,
   );
   if (!row) {
@@ -649,8 +652,12 @@ export async function dbDeleteItem(itemId: string): Promise<void> {
       "UPDATE captured_items SET linked_task_id = NULL WHERE linked_task_id = ?",
       itemId,
     );
-    await db.runAsync("DELETE FROM task_completions WHERE item_id = ?", itemId);
-    await db.runAsync("DELETE FROM captured_items WHERE id = ?", itemId);
+    await db.runAsync(
+      "UPDATE captured_items SET deleted_at = ?, updated_at = ? WHERE id = ?",
+      nowIso,
+      nowIso,
+      itemId,
+    );
     await db.runAsync(
       "INSERT OR REPLACE INTO deleted_items (id, deleted_at) VALUES (?, ?)",
       itemId,
@@ -675,8 +682,12 @@ export async function dbDeleteItemsBulk(itemIds: string[]): Promise<{ deleted_co
         "UPDATE captured_items SET linked_task_id = NULL WHERE linked_task_id = ?",
         itemId,
       );
-      await db.runAsync("DELETE FROM task_completions WHERE item_id = ?", itemId);
-      await db.runAsync("DELETE FROM captured_items WHERE id = ?", itemId);
+      await db.runAsync(
+        "UPDATE captured_items SET deleted_at = ?, updated_at = ? WHERE id = ?",
+        nowIso,
+        nowIso,
+        itemId,
+      );
       await db.runAsync(
         "INSERT OR REPLACE INTO deleted_items (id, deleted_at) VALUES (?, ?)",
         itemId,
@@ -700,7 +711,7 @@ export async function dbExportSyncSnapshot(): Promise<{
 }> {
   const db = await getDb();
   const [itemRows, deletedRows, compRows] = await Promise.all([
-    db.getAllAsync<ItemRow>("SELECT * FROM captured_items"),
+    db.getAllAsync<ItemRow>("SELECT * FROM captured_items WHERE deleted_at IS NULL"),
     db.getAllAsync<{ id: string }>("SELECT id FROM deleted_items"),
     db.getAllAsync<{ item_id: string; completed_date: string; completed_at: string }>(
       "SELECT item_id, completed_date, completed_at FROM task_completions",
@@ -719,10 +730,14 @@ export async function dbApplySyncSnapshot(
   remoteCompletions: SyncCompletionSnapshot[],
 ): Promise<void> {
   const db = await getDb();
+  const nowIso = new Date().toISOString();
   await db.withTransactionAsync(async () => {
     for (const delId of deletedItemIds) {
-      await db.runAsync("DELETE FROM task_completions WHERE item_id = ?", delId);
-      await db.runAsync("DELETE FROM captured_items WHERE id = ?", delId);
+      await db.runAsync(
+        "UPDATE captured_items SET deleted_at = COALESCE(deleted_at, ?) WHERE id = ?",
+        nowIso,
+        delId,
+      );
     }
     await db.runAsync("DELETE FROM deleted_items");
 
@@ -734,8 +749,8 @@ export async function dbApplySyncSnapshot(
           alert_lead_hours, is_canceled, is_completed, linked_event_id,
           linked_task_id, deadline_at, time_limit_minutes,
           repeat_frequency, repeat_interval, repeat_until,
-          created_at, updated_at
-        ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
+          created_at, updated_at, deleted_at
+        ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, NULL)`,
         item.id,
         item.item_type,
         item.title,
@@ -814,7 +829,7 @@ export async function dbGetAnalytics(): Promise<AnalyticsResponse> {
   const [itemRows, compRows] = await Promise.all([
     db.getAllAsync<AnalyticsItemRow>(
       `SELECT id, item_type, title, event_start, is_canceled, is_completed,
-              repeat_frequency, repeat_interval, repeat_until, created_at
+              repeat_frequency, repeat_interval, repeat_until, created_at, deleted_at
        FROM captured_items`,
     ),
     db.getAllAsync<CompletionRow>("SELECT item_id, completed_date FROM task_completions"),
@@ -870,6 +885,7 @@ export async function dbGetAnalytics(): Promise<AnalyticsResponse> {
       id: row.id,
       title: row.title,
       item_type: row.item_type as ItemType,
+      is_deleted: Boolean(row.deleted_at),
     });
   }
   const ensureDayDetail = (key: string): DayActivityDetail => {
@@ -890,15 +906,18 @@ export async function dbGetAnalytics(): Promise<AnalyticsResponse> {
   let activeKillSwitchesCount = 0;
 
   for (const item of itemRows) {
+    const isDeleted = Boolean(item.deleted_at);
     if (item.item_type === "event" && item.event_start) {
-      const startMs = new Date(item.event_start).getTime();
-      if (!Number.isNaN(startMs) && startMs >= nowMs) {
-        upcomingEventsCount += 1;
+      if (!isDeleted) {
+        const startMs = new Date(item.event_start).getTime();
+        if (!Number.isNaN(startMs) && startMs >= nowMs) {
+          upcomingEventsCount += 1;
+        }
       }
       continue;
     }
     if (item.item_type === "kill_switch") {
-      if (item.is_canceled === 0) {
+      if (!isDeleted && item.is_canceled === 0) {
         activeKillSwitchesCount += 1;
       }
       continue;
@@ -912,6 +931,7 @@ export async function dbGetAnalytics(): Promise<AnalyticsResponse> {
     const startDay = toLocalMidnight(item.event_start);
     const createdDay = toLocalMidnight(item.created_at) ?? todayMidnight;
     const untilDay = toLocalMidnight(item.repeat_until);
+    const deletedDay = toLocalMidnight(item.deleted_at);
     const itemComps = completionDatesByItem.get(item.id);
 
     // Recurring habits start tracking on max(event_start, created_at) so brand-new habits
@@ -924,7 +944,7 @@ export async function dbGetAnalytics(): Promise<AnalyticsResponse> {
           : createdDay;
 
     // Active missed status for the Tasks timeline "Broken Chain / Missed" section
-    if (item.is_completed === 0) {
+    if (!isDeleted && item.is_completed === 0) {
       if (freq === "none" && startDay && startDay.getTime() < todayMidnight.getTime()) {
         const daysAgo = diffCalendarDays(todayMidnight, startDay);
         missedTaskReasons[item.id] =
@@ -957,6 +977,9 @@ export async function dbGetAnalytics(): Promise<AnalyticsResponse> {
       const d = new Date(startMonday);
       d.setDate(startMonday.getDate() + i);
       if (d.getTime() >= todayMidnight.getTime()) {
+        break;
+      }
+      if (deletedDay && d.getTime() >= deletedDay.getTime()) {
         break;
       }
       if (d.getTime() < trackStart.getTime()) {
@@ -1010,6 +1033,7 @@ export async function dbGetAnalytics(): Promise<AnalyticsResponse> {
           id: item.id,
           title: item.title,
           item_type: "task",
+          is_deleted: isDeleted,
         });
       }
     }

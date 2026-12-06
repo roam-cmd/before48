@@ -63,11 +63,11 @@
       "expo-sqlite"
     ],
     "extra": {
-      "releaseLabel": "v1.0.7",
+      "releaseLabel": "v1.0.9",
       "releaseNotes": [
-        "Cloud Sync now connects to the hosted Before48 cloud server out of the box (no server URL setup needed)",
-        "Added strong password requirements, live strength checklist, Show/Hide toggle, and Confirm Password when creating an account",
-        "Self-hosted Sync Server URL is still available under Advanced settings"
+        "Automatic multi-device cloud sync: changes now sync in the background on every save and refresh automatically when opening the app on another phone",
+        "Activity Heatmap now highlights missed days in full red boxes that get brighter the more items were missed",
+        "Improved Progress tab layout so stat cards and charts fit cleanly on compact Android screens"
       ],
       "eas": {
         "projectId": "2b829575-2035-4233-b850-f51f75e23784"

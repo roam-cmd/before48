@@ -40,7 +40,7 @@ def sync_account_data(
     )
     by_id: dict[uuid.UUID, CapturedItem] = {row.id: row for row in existing_rows}
 
-    # 1. Apply incoming tombstones (deletions)
+    # 1. Apply incoming tombstones (soft-delete; keep TaskCompletion history for analytics)
     deleted_set = set(payload.deleted_item_ids)
     for del_id in deleted_set:
         existing = by_id.get(del_id)
@@ -48,14 +48,6 @@ def sync_account_data(
             existing.deleted_at = now
             existing.updated_at = now
             session.add(existing)
-        comp_rows = session.exec(
-            select(TaskCompletion).where(
-                TaskCompletion.user_id == user_id,
-                TaskCompletion.item_id == del_id,
-            )
-        ).all()
-        for comp in comp_rows:
-            session.delete(comp)
 
     # 2. Upsert incoming items using updated_at last-write-wins
     for incoming in payload.items:
@@ -168,7 +160,6 @@ def sync_account_data(
             completed_at=_as_utc(c.completed_at) or now,
         )
         for c in existing_comps
-        if c.item_id not in set(deleted_ids)
     ]
 
     return SyncResponse(
