@@ -44,6 +44,7 @@ export function formatCountdownLabel(retryAtIso: string, nowMs: number): {
   const resetClock = target.toLocaleTimeString(undefined, {
     hour: "numeric",
     minute: "2-digit",
+    hour12: true,
   });
   return {
     remainingMs,

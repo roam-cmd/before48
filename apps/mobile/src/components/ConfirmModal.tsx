@@ -99,7 +99,14 @@ export function ConfirmModal({
                 onPress={onCancel}
                 disabled={loading}
               >
-                <Text style={styles.cancelText}>{cancelLabel}</Text>
+                <Text
+                  style={styles.cancelText}
+                  numberOfLines={1}
+                  adjustsFontSizeToFit
+                  minimumFontScale={0.82}
+                >
+                  {cancelLabel}
+                </Text>
               </Pressable>
             ) : null}
 
@@ -115,7 +122,14 @@ export function ConfirmModal({
               {loading ? (
                 <ActivityIndicator size="small" color={COLORS.white} />
               ) : (
-                <Text style={styles.confirmText}>{confirmLabel}</Text>
+                <Text
+                  style={styles.confirmText}
+                  numberOfLines={1}
+                  adjustsFontSizeToFit
+                  minimumFontScale={0.82}
+                >
+                  {confirmLabel}
+                </Text>
               )}
             </Pressable>
           </View>
@@ -178,25 +192,33 @@ const styles = StyleSheet.create({
     backgroundColor: COLORS.surfaceDeep,
     borderWidth: 1,
     borderColor: COLORS.border,
+    minHeight: 44,
+    paddingHorizontal: 10,
     paddingVertical: 12,
     borderRadius: 14,
     alignItems: "center",
+    justifyContent: "center",
   },
   cancelText: {
     color: COLORS.accent,
     fontSize: 14,
     fontWeight: "700",
+    textAlign: "center",
   },
   confirmBtn: {
     flex: 1,
+    minHeight: 44,
+    paddingHorizontal: 10,
     paddingVertical: 12,
     borderRadius: 14,
     alignItems: "center",
+    justifyContent: "center",
   },
   confirmText: {
     color: COLORS.white,
     fontSize: 14,
     fontWeight: "800",
+    textAlign: "center",
   },
   btnDisabled: {
     opacity: 0.6,

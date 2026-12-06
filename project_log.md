@@ -546,3 +546,41 @@
 - `cd apps/mobile && npm run typecheck && npm run lint && npm test` — 0 errors, 23/23 Vitest tests passed
 - `cd apps/api && uv run ruff check . && uv run pytest -v` — 0 errors, 28/28 pytest tests passed
 - `cd apps/mobile && npx expo export --platform android` — bundled cleanly (1544 modules)
+
+
+---
+
+## 2026-12-06 — Test Key & Detect Models, Consistent 12-Hour AM/PM Time, and Unsaved Changes Confirmation
+
+### What Changed
+- **Test Keys & Detect Models (`apps/mobile/src/services/localVisionService.ts`, `apps/mobile/src/screens/SettingsScreen.tsx`):**
+  - Added `testVisionApiKeys()` to test Gemini, OpenAI, and OpenRouter keys directly on-device, detect available vision-capable models (`gemini-2.5-flash-lite` / `gemini-2.5-flash` / `gpt-4o-mini` / etc.), and auto-select the detected best model for extraction.
+  - Added a **"Test Keys & Detect Models"** button and per-provider status/model cards in `SettingsScreen.tsx`.
+- **Consistent 12-Hour AM/PM Time Formatting (`dateUtils.ts`, `ItemCard.tsx`, `ItemDetailScreen.tsx`, `SettingsScreen.tsx`, `notificationService.ts`, `ExtractionErrorBanner.tsx`):**
+  - Added `formatTime12h` and `formatDateTime12h` in `apps/mobile/src/utils/dateUtils.ts` with `hour12: true` and updated `formatCardDateTime` plus every card, edit screen, reminder preview, focus timer notification, quota reset label, and last-synced timestamp so AM/PM is shown consistently everywhere (no 24-hour military time).
+- **Confirm Discard Changes Modals (`ItemDetailScreen.tsx`, `SettingsScreen.tsx`, `BatchReviewModal.tsx`):**
+  - Fixed `isDirty` in `ItemDetailScreen.tsx` to track all date/time edits (`eventStart`, `eventEnd`, `chargeDate`, `deadlineAt`, `repeatUntil`), `taskTimingMode`, and create-mode fields using epoch-second comparison so leaving any edited Event, Task, or Kill Switch always triggers the **"Discard Unsaved Changes?"** modal.
+  - Added `beforeRemove` discard confirmation in `SettingsScreen.tsx` when leaving with unsaved API key edits, and a **"Discard Extracted Items?"** modal in `BatchReviewModal.tsx` when canceling/backing out of extracted drafts.
+
+### Verification
+- `cd apps/mobile && npm run typecheck && npm run lint && npm test` — 0 errors, 23/23 Vitest tests passed
+- `cd apps/mobile && npx expo export --platform android` — bundled cleanly (1544 modules)
+
+
+---
+
+## 2026-12-06 — Remove Top Checkbox Header Icon & Fix Responsive Button/Header Alignment
+
+### What Changed
+- **Header Cleanup & Responsive Title (`apps/mobile/src/screens/HomeScreen.tsx`):**
+  - Removed the redundant top header checkbox icon button (users can still long-press any card to enter multi-select mode).
+  - Hardened `header` (`gap: 10`), `headerTitle` (`flex: 1`, `minWidth: 0`, `numberOfLines={1}`, `adjustsFontSizeToFit`), and `headerIcons` (`flexShrink: 0`) so longer titles like `"Kill Switches"` never collide with the header icons on compact screens.
+- **Settings Button Alignment (`apps/mobile/src/screens/SettingsScreen.tsx`):**
+  - Stacked **Save API Keys** and **Test Keys & Detect Models** cleanly as full-width buttons (`minHeight: 46`, `justifyContent: "center"`, `paddingHorizontal: 14`, `flexShrink: 1` on text) so the flask icon and button labels stay centered and never overflow on any screen width.
+  - Applied the same vertical centering and single-line font scaling to **Sync Now** / **Sign Out** and `enableBtn`.
+- **Cross-Screen Modal Button Audit (`ConfirmModal.tsx`, `BatchReviewModal.tsx`):**
+  - Added `justifyContent: "center"`, `minHeight`, `paddingHorizontal`, and `textAlign: "center"` (plus `adjustsFontSizeToFit` on `ConfirmModal`) so side-by-side modal buttons stay aligned across all screen sizes and font scales.
+
+### Verification
+- `cd apps/mobile && npm run typecheck && npm run lint && npm test` — 0 errors, 23/23 Vitest tests passed
+- `cd apps/mobile && npx expo export --platform android` — bundled cleanly (1544 modules)

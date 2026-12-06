@@ -13,6 +13,7 @@ import {
   View,
 } from "react-native";
 
+import { ConfirmModal } from "./ConfirmModal";
 import { COLORS } from "../theme/colors";
 import type {
   ExtractedItemPreview,
@@ -89,12 +90,25 @@ export function BatchReviewModal({
   onSaveSelected,
 }: BatchReviewModalProps): React.JSX.Element {
   const [drafts, setDrafts] = useState<DraftItem[]>([]);
+  const [confirmDiscardOpen, setConfirmDiscardOpen] = useState<boolean>(false);
 
   useEffect(() => {
     if (visible) {
       setDrafts(items.map((item) => ({ ...item, selected: true })));
+      setConfirmDiscardOpen(false);
     }
   }, [items, visible]);
+
+  const handleRequestCancel = () => {
+    if (saving) {
+      return;
+    }
+    if (drafts.length > 0) {
+      setConfirmDiscardOpen(true);
+      return;
+    }
+    onCancel();
+  };
 
   const selectedCount = drafts.filter((d) => d.selected && d.title.trim().length > 0).length;
   const allSelected = drafts.length > 0 && drafts.every((d) => d.selected);
@@ -156,7 +170,7 @@ export function BatchReviewModal({
   };
 
   return (
-    <Modal visible={visible} transparent animationType="slide" onRequestClose={onCancel}>
+    <Modal visible={visible} transparent animationType="slide" onRequestClose={handleRequestCancel}>
       <KeyboardAvoidingView
         style={styles.backdrop}
         behavior={Platform.OS === "ios" ? "padding" : "height"}
@@ -251,7 +265,7 @@ export function BatchReviewModal({
           </ScrollView>
 
           <View style={styles.footerRow}>
-            <Pressable style={styles.cancelBtn} onPress={onCancel} disabled={saving}>
+            <Pressable style={styles.cancelBtn} onPress={handleRequestCancel} disabled={saving}>
               <Text style={styles.cancelText}>Cancel</Text>
             </Pressable>
             <Pressable
@@ -271,6 +285,20 @@ export function BatchReviewModal({
           </View>
         </View>
       </KeyboardAvoidingView>
+
+      <ConfirmModal
+        visible={confirmDiscardOpen}
+        title="Discard Extracted Items?"
+        message="You have unsaved items ready to add. Discard them and go back?"
+        tone="warning"
+        confirmLabel="Discard"
+        cancelLabel="Keep Reviewing"
+        onConfirm={() => {
+          setConfirmDiscardOpen(false);
+          onCancel();
+        }}
+        onCancel={() => setConfirmDiscardOpen(false)}
+      />
     </Modal>
   );
 }
@@ -408,20 +436,27 @@ const styles = StyleSheet.create({
     borderWidth: 1,
     borderColor: COLORS.border,
     borderRadius: 12,
-    paddingVertical: 13,
+    minHeight: 46,
+    paddingHorizontal: 10,
+    paddingVertical: 12,
     alignItems: "center",
+    justifyContent: "center",
   },
   cancelText: {
     color: COLORS.accent,
     fontSize: 14,
     fontWeight: "700",
+    textAlign: "center",
   },
   saveBtn: {
     flex: 2,
     backgroundColor: COLORS.primary,
     borderRadius: 12,
-    paddingVertical: 13,
+    minHeight: 46,
+    paddingHorizontal: 12,
+    paddingVertical: 12,
     alignItems: "center",
+    justifyContent: "center",
   },
   saveBtnDisabled: {
     opacity: 0.5,

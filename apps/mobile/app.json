@@ -63,11 +63,11 @@
       "expo-sqlite"
     ],
     "extra": {
-      "releaseLabel": "v1.0.9",
+      "releaseLabel": "v1.0.11",
       "releaseNotes": [
-        "Automatic multi-device cloud sync: changes now sync in the background on every save and refresh automatically when opening the app on another phone",
-        "Activity Heatmap now highlights missed days in full red boxes that get brighter the more items were missed",
-        "Improved Progress tab layout so stat cards and charts fit cleanly on compact Android screens"
+        "Removed the top header checkbox button for a cleaner header (long-press any card to multi-select)",
+        "Fixed button alignment in Settings so Save API Keys and Test Keys & Detect Models sit cleanly full-width",
+        "Improved header title and modal button centering across compact Android screens"
       ],
       "eas": {
         "projectId": "2b829575-2035-4233-b850-f51f75e23784"

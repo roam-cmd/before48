@@ -51,12 +51,30 @@ class RetryableProviderError extends Error {
   }
 }
 
-const GEMINI_MODELS = ["gemini-3.5-flash-lite", "gemini-3.6-flash", "gemini-3.8-flash"];
+const GEMINI_MODELS = [
+  "gemini-2.5-flash-lite",
+  "gemini-2.5-flash",
+  "gemini-2.0-flash",
+  "gemini-3.5-flash-lite",
+  "gemini-3.6-flash",
+  "gemini-3.8-flash",
+];
+const OPENAI_PREFERRED_MODELS = ["gpt-4o-mini", "gpt-4.1-mini", "gpt-4o", "gpt-4.1"];
 const OPENAI_MODEL = "gpt-4o-mini";
 const OPENROUTER_MODEL = "anthropic/claude-3.5-sonnet";
 const REQUEST_TIMEOUT_MS = 18000;
 
 let preferredGeminiModel: string | null = null;
+let preferredOpenAIModel: string | null = null;
+
+export interface VisionKeyTestResult {
+  provider: "gemini" | "openai" | "openrouter";
+  label: string;
+  ok: boolean;
+  detectedModel: string | null;
+  availableCount: number;
+  message: string;
+}
 
 const SYSTEM_PROMPT = [
   'Extract every distinct item from the image as JSON: {"items":[...]}. Never merge multiple checklist items or events into one note.',
@@ -421,7 +439,7 @@ async function callOpenAI(
       Authorization: `Bearer ${apiKey}`,
     },
     {
-      model: OPENAI_MODEL,
+      model: preferredOpenAIModel ?? OPENAI_MODEL,
       temperature: 0.1,
       response_format: {
         type: "json_schema",
@@ -572,4 +590,237 @@ export async function extractScreenshotOnDevice(
     "All configured AI providers are temporarily unavailable or rate-limited. Retry shortly or add manually.",
     failures,
   );
+}
+
+async function fetchGetJsonWithTimeout(
+  url: string,
+  headers: Record<string, string>,
+): Promise<{ ok: boolean; status: number; data: unknown }> {
+  const controller = new AbortController();
+  const timer = setTimeout(() => controller.abort(), 12000);
+  try {
+    const response = await fetch(url, {
+      method: "GET",
+      headers,
+      signal: controller.signal,
+    });
+    const text = await response.text();
+    let parsed: unknown = null;
+    try {
+      parsed = JSON.parse(text);
+    } catch {
+      parsed = null;
+    }
+    return { ok: response.ok, status: response.status, data: parsed };
+  } finally {
+    clearTimeout(timer);
+  }
+}
+
+function extractApiError(data: unknown, status: number): string {
+  if (isRecord(data) && isRecord(data.error) && typeof data.error.message === "string") {
+    return data.error.message.slice(0, 140);
+  }
+  if (isRecord(data) && typeof data.message === "string") {
+    return data.message.slice(0, 140);
+  }
+  return `HTTP ${status}`;
+}
+
+async function testGeminiKey(apiKey: string): Promise<VisionKeyTestResult> {
+  try {
+    const res = await fetchGetJsonWithTimeout(
+      "https://generativelanguage.googleapis.com/v1beta/models",
+      { "x-goog-api-key": apiKey },
+    );
+    if (!res.ok) {
+      return {
+        provider: "gemini",
+        label: "Gemini",
+        ok: false,
+        detectedModel: null,
+        availableCount: 0,
+        message: extractApiError(res.data, res.status),
+      };
+    }
+    const rawModels =
+      isRecord(res.data) && Array.isArray(res.data.models) ? res.data.models : [];
+    const usableNames: string[] = [];
+    for (const entry of rawModels) {
+      if (!isRecord(entry) || typeof entry.name !== "string") {
+        continue;
+      }
+      const methods = Array.isArray(entry.supportedGenerationMethods)
+        ? entry.supportedGenerationMethods
+        : [];
+      if (!methods.includes("generateContent")) {
+        continue;
+      }
+      const shortName = entry.name.replace(/^models\//, "");
+      const lower = shortName.toLowerCase();
+      if (
+        !lower.includes("gemini") ||
+        lower.includes("embedding") ||
+        lower.includes("tts") ||
+        lower.includes("imagen") ||
+        lower.includes("aqa")
+      ) {
+        continue;
+      }
+      usableNames.push(shortName);
+    }
+
+    const best =
+      GEMINI_MODELS.find((m) => usableNames.includes(m)) ??
+      usableNames.find((m) => m.includes("flash")) ??
+      usableNames[0] ??
+      null;
+
+    if (best) {
+      preferredGeminiModel = best;
+    }
+
+    return {
+      provider: "gemini",
+      label: "Gemini",
+      ok: true,
+      detectedModel: best,
+      availableCount: usableNames.length,
+      message: best
+        ? `Valid key · ${usableNames.length} model${usableNames.length === 1 ? "" : "s"} available`
+        : "Valid key, but no Gemini vision model detected.",
+    };
+  } catch (err) {
+    return {
+      provider: "gemini",
+      label: "Gemini",
+      ok: false,
+      detectedModel: null,
+      availableCount: 0,
+      message:
+        err instanceof Error && err.name === "AbortError"
+          ? "Request timed out."
+          : err instanceof Error
+            ? err.message
+            : "Network error.",
+    };
+  }
+}
+
+async function testOpenAIKey(apiKey: string): Promise<VisionKeyTestResult> {
+  try {
+    const res = await fetchGetJsonWithTimeout("https://api.openai.com/v1/models", {
+      Authorization: `Bearer ${apiKey}`,
+    });
+    if (!res.ok) {
+      return {
+        provider: "openai",
+        label: "OpenAI",
+        ok: false,
+        detectedModel: null,
+        availableCount: 0,
+        message: extractApiError(res.data, res.status),
+      };
+    }
+    const rawModels = isRecord(res.data) && Array.isArray(res.data.data) ? res.data.data : [];
+    const ids: string[] = [];
+    for (const entry of rawModels) {
+      if (isRecord(entry) && typeof entry.id === "string") {
+        ids.push(entry.id);
+      }
+    }
+    const best =
+      OPENAI_PREFERRED_MODELS.find((m) => ids.includes(m)) ??
+      ids.find((id) => id.includes("gpt-4o") || id.includes("gpt-4.1")) ??
+      OPENAI_MODEL;
+
+    preferredOpenAIModel = best;
+    return {
+      provider: "openai",
+      label: "OpenAI",
+      ok: true,
+      detectedModel: best,
+      availableCount: ids.length,
+      message: `Valid key · ${ids.length} model${ids.length === 1 ? "" : "s"} available`,
+    };
+  } catch (err) {
+    return {
+      provider: "openai",
+      label: "OpenAI",
+      ok: false,
+      detectedModel: null,
+      availableCount: 0,
+      message:
+        err instanceof Error && err.name === "AbortError"
+          ? "Request timed out."
+          : err instanceof Error
+            ? err.message
+            : "Network error.",
+    };
+  }
+}
+
+async function testOpenRouterKey(apiKey: string): Promise<VisionKeyTestResult> {
+  try {
+    const res = await fetchGetJsonWithTimeout("https://openrouter.ai/api/v1/auth/key", {
+      Authorization: `Bearer ${apiKey}`,
+      "X-Title": "Before48",
+    });
+    if (!res.ok) {
+      return {
+        provider: "openrouter",
+        label: "OpenRouter",
+        ok: false,
+        detectedModel: null,
+        availableCount: 0,
+        message: extractApiError(res.data, res.status),
+      };
+    }
+    return {
+      provider: "openrouter",
+      label: "OpenRouter",
+      ok: true,
+      detectedModel: OPENROUTER_MODEL,
+      availableCount: 1,
+      message: "Valid key · Ready for vision fallback",
+    };
+  } catch (err) {
+    return {
+      provider: "openrouter",
+      label: "OpenRouter",
+      ok: false,
+      detectedModel: null,
+      availableCount: 0,
+      message:
+        err instanceof Error && err.name === "AbortError"
+          ? "Request timed out."
+          : err instanceof Error
+            ? err.message
+            : "Network error.",
+    };
+  }
+}
+
+export async function testVisionApiKeys(keys: {
+  geminiKey?: string | null;
+  openaiKey?: string | null;
+  openrouterKey?: string | null;
+}): Promise<VisionKeyTestResult[]> {
+  const jobs: Promise<VisionKeyTestResult>[] = [];
+  const g = keys.geminiKey?.trim();
+  const o = keys.openaiKey?.trim();
+  const r = keys.openrouterKey?.trim();
+  if (g) {
+    jobs.push(testGeminiKey(g));
+  }
+  if (o) {
+    jobs.push(testOpenAIKey(o));
+  }
+  if (r) {
+    jobs.push(testOpenRouterKey(r));
+  }
+  if (jobs.length === 0) {
+    return [];
+  }
+  return Promise.all(jobs);
 }

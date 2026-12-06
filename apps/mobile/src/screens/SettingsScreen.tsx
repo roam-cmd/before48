@@ -1,5 +1,6 @@
+import { Ionicons } from "@expo/vector-icons";
 import type { NativeStackScreenProps } from "@react-navigation/native-stack";
-import React, { useEffect, useState } from "react";
+import React, { useEffect, useMemo, useRef, useState } from "react";
 import {
   ActivityIndicator,
   KeyboardAvoidingView,
@@ -16,6 +17,10 @@ import { SafeAreaView } from "react-native-safe-area-context";
 import { ConfirmModal, type ConfirmModalTone } from "../components/ConfirmModal";
 import { ToastBanner, type ToastState } from "../components/ToastBanner";
 import type { RootStackParamList } from "../navigation/types";
+import {
+  testVisionApiKeys,
+  type VisionKeyTestResult,
+} from "../services/localVisionService";
 import {
   getNotificationPermissionGranted,
   requestNotificationPermission,
@@ -39,6 +44,7 @@ import {
   checkForOtaUpdate,
   downloadAndApplyOtaUpdate,
 } from "../services/updateService";
+import { formatDateTime12h } from "../utils/dateUtils";
 import { evaluatePasswordStrength } from "../utils/passwordUtils";
 
 type Props = NativeStackScreenProps<RootStackParamList, "Settings">;
@@ -51,7 +57,15 @@ export function SettingsScreen({ navigation }: Props): React.JSX.Element {
   const [geminiKey, setGeminiKey] = useState<string>("");
   const [openaiKey, setOpenaiKey] = useState<string>("");
   const [openrouterKey, setOpenrouterKey] = useState<string>("");
+  const [savedKeysSnapshot, setSavedKeysSnapshot] = useState<{
+    gemini: string;
+    openai: string;
+    openrouter: string;
+  }>({ gemini: "", openai: "", openrouter: "" });
   const [showKeys, setShowKeys] = useState<boolean>(false);
+  const [testingKeys, setTestingKeys] = useState<boolean>(false);
+  const [keyTestResults, setKeyTestResults] = useState<VisionKeyTestResult[]>([]);
+  const allowLeaveRef = useRef<boolean>(false);
 
   const [deviceId, setDeviceId] = useState<string>("");
   const [notifGranted, setNotifGranted] = useState<boolean>(false);
@@ -87,9 +101,17 @@ export function SettingsScreen({ navigation }: Props): React.JSX.Element {
       if (!active) {
         return;
       }
-      setGeminiKey(keys.geminiKey ?? "");
-      setOpenaiKey(keys.openaiKey ?? "");
-      setOpenrouterKey(keys.openrouterKey ?? "");
+      const loadedGemini = keys.geminiKey ?? "";
+      const loadedOpenai = keys.openaiKey ?? "";
+      const loadedOpenrouter = keys.openrouterKey ?? "";
+      setGeminiKey(loadedGemini);
+      setOpenaiKey(loadedOpenai);
+      setOpenrouterKey(loadedOpenrouter);
+      setSavedKeysSnapshot({
+        gemini: loadedGemini,
+        openai: loadedOpenai,
+        openrouter: loadedOpenrouter,
+      });
       setDeviceId(devId);
       setNotifGranted(granted);
       setCloudSession(existingSession);
@@ -104,15 +126,91 @@ export function SettingsScreen({ navigation }: Props): React.JSX.Element {
     };
   }, []);
 
+  const isDirtyKeys = useMemo(
+    () =>
+      geminiKey.trim() !== savedKeysSnapshot.gemini.trim() ||
+      openaiKey.trim() !== savedKeysSnapshot.openai.trim() ||
+      openrouterKey.trim() !== savedKeysSnapshot.openrouter.trim(),
+    [geminiKey, openaiKey, openrouterKey, savedKeysSnapshot],
+  );
+
+  useEffect(() => {
+    const unsubscribe = navigation.addListener("beforeRemove", (e) => {
+      if (allowLeaveRef.current || !isDirtyKeys || saving) {
+        return;
+      }
+      e.preventDefault();
+      setDialog({
+        title: "Discard Unsaved Changes?",
+        message: "You have unsaved API key edits. Leave without saving?",
+        tone: "warning",
+        confirmLabel: "Discard",
+        cancelLabel: "Keep Editing",
+        onConfirm: () => {
+          setDialog(null);
+          allowLeaveRef.current = true;
+          navigation.dispatch(e.data.action);
+        },
+      });
+    });
+    return unsubscribe;
+  }, [isDirtyKeys, navigation, saving]);
+
+  const handleTestKeys = async () => {
+    const g = geminiKey.trim();
+    const o = openaiKey.trim();
+    const r = openrouterKey.trim();
+    if (!g && !o && !r) {
+      setDialog({
+        title: "No API Key Entered",
+        message: "Enter at least one Gemini, OpenAI, or OpenRouter API key to test and detect models.",
+        tone: "info",
+        confirmLabel: "OK",
+        cancelLabel: null,
+        onConfirm: () => setDialog(null),
+      });
+      return;
+    }
+    setTestingKeys(true);
+    setKeyTestResults([]);
+    try {
+      const results = await testVisionApiKeys({
+        geminiKey: g || null,
+        openaiKey: o || null,
+        openrouterKey: r || null,
+      });
+      setKeyTestResults(results);
+      const passed = results.filter((entry) => entry.ok).length;
+      setToast({
+        message:
+          passed === results.length
+            ? `All ${passed} key${passed === 1 ? "" : "s"} verified & models detected!`
+            : `${passed}/${results.length} keys verified.`,
+        icon: passed === results.length ? "checkmark-circle" : "alert-circle",
+      });
+    } finally {
+      setTestingKeys(false);
+    }
+  };
+
   const performSaveKeys = async () => {
     setSaving(true);
     setDialog(null);
     try {
+      const nextGemini = geminiKey.trim();
+      const nextOpenai = openaiKey.trim();
+      const nextOpenrouter = openrouterKey.trim();
       await saveVisionKeys({
-        geminiKey: geminiKey.trim() || null,
-        openaiKey: openaiKey.trim() || null,
-        openrouterKey: openrouterKey.trim() || null,
+        geminiKey: nextGemini || null,
+        openaiKey: nextOpenai || null,
+        openrouterKey: nextOpenrouter || null,
       });
+      setSavedKeysSnapshot({
+        gemini: nextGemini,
+        openai: nextOpenai,
+        openrouter: nextOpenrouter,
+      });
+      allowLeaveRef.current = true;
       navigation.goBack();
     } catch (err) {
       setDialog({
@@ -433,9 +531,61 @@ export function SettingsScreen({ navigation }: Props): React.JSX.Element {
             onPress={handleSave}
             disabled={saving}
           >
-            <Text style={styles.primaryBtnText}>{saving ? "Saving..." : "Save API Keys"}</Text>
+            <Text style={styles.primaryBtnText} numberOfLines={1}>
+              {saving ? "Saving..." : "Save API Keys"}
+            </Text>
+          </Pressable>
+          <Pressable
+            style={[styles.secondaryBtn, testingKeys && styles.btnDisabled]}
+            onPress={() => void handleTestKeys()}
+            disabled={testingKeys}
+          >
+            <View style={styles.testBtnInner}>
+              {testingKeys ? (
+                <ActivityIndicator size="small" color="#F0F7F4" />
+              ) : (
+                <Ionicons name="flask-outline" size={16} color="#F0F7F4" />
+              )}
+              <Text
+                style={styles.secondaryBtnText}
+                numberOfLines={1}
+                adjustsFontSizeToFit
+                minimumFontScale={0.82}
+              >
+                {testingKeys ? "Testing Keys & Detecting Models..." : "Test Keys & Detect Models"}
+              </Text>
+            </View>
           </Pressable>
         </View>
+
+        {keyTestResults.length > 0 ? (
+          <View style={styles.testResultsWrap}>
+            {keyTestResults.map((res) => (
+              <View
+                key={res.provider}
+                style={[
+                  styles.testResultRow,
+                  res.ok ? styles.testResultOk : styles.testResultFail,
+                ]}
+              >
+                <Ionicons
+                  name={res.ok ? "checkmark-circle" : "close-circle"}
+                  size={18}
+                  color={res.ok ? "#6EE7B7" : "#FDA4AF"}
+                />
+                <View style={styles.testResultTextCol}>
+                  <Text style={styles.testResultTitle}>
+                    {res.label} · {res.ok ? "Valid" : "Failed"}
+                  </Text>
+                  {res.detectedModel ? (
+                    <Text style={styles.testResultModel}>Model: {res.detectedModel}</Text>
+                  ) : null}
+                  <Text style={styles.testResultMsg}>{res.message}</Text>
+                </View>
+              </View>
+            ))}
+          </View>
+        ) : null}
 
         <Text style={styles.sectionTitle}>Standalone Mode & App Updates</Text>
         <View style={styles.infoBox}>
@@ -463,23 +613,35 @@ export function SettingsScreen({ navigation }: Props): React.JSX.Element {
                 {"\n"}
                 Last synced:{" "}
                 {cloudSession.lastSyncedAt
-                  ? new Date(cloudSession.lastSyncedAt).toLocaleString()
+                  ? formatDateTime12h(new Date(cloudSession.lastSyncedAt))
                   : "Never"}
                 {"\n"}
                 Your AI API keys stay strictly on this phone and are never synced.
               </Text>
               <View style={styles.cloudActionRow}>
                 <Pressable
-                  style={[styles.primaryBtn, syncingNow && styles.btnDisabled]}
+                  style={[styles.primaryBtn, styles.flexBtn, syncingNow && styles.btnDisabled]}
                   onPress={() => void handleManualSync()}
                   disabled={syncingNow}
                 >
-                  <Text style={styles.primaryBtnText}>
+                  <Text
+                    style={styles.primaryBtnText}
+                    numberOfLines={1}
+                    adjustsFontSizeToFit
+                    minimumFontScale={0.82}
+                  >
                     {syncingNow ? "Syncing..." : "Sync Now"}
                   </Text>
                 </Pressable>
-                <Pressable style={styles.secondaryBtn} onPress={handleCloudSignOut}>
-                  <Text style={styles.secondaryBtnText}>Sign Out</Text>
+                <Pressable style={[styles.secondaryBtn, styles.flexBtn]} onPress={handleCloudSignOut}>
+                  <Text
+                    style={styles.secondaryBtnText}
+                    numberOfLines={1}
+                    adjustsFontSizeToFit
+                    minimumFontScale={0.82}
+                  >
+                    Sign Out
+                  </Text>
                 </Pressable>
               </View>
             </>
@@ -760,35 +922,44 @@ const styles = StyleSheet.create({
     color: "#F0F7F4",
   },
   rowActions: {
-    flexDirection: "row",
     gap: 10,
     marginTop: 14,
   },
-  primaryBtn: {
+  flexBtn: {
     flex: 1,
+  },
+  primaryBtn: {
     backgroundColor: "#5C8374",
-    paddingVertical: 13,
+    minHeight: 46,
+    paddingHorizontal: 14,
+    paddingVertical: 12,
     borderRadius: 10,
     alignItems: "center",
+    justifyContent: "center",
   },
   primaryBtnText: {
     color: "#FFFFFF",
     fontSize: 14,
     fontWeight: "700",
+    textAlign: "center",
   },
   secondaryBtn: {
-    flex: 1,
     backgroundColor: "#183D3D",
     borderWidth: 1,
     borderColor: "#5C8374",
-    paddingVertical: 13,
+    minHeight: 46,
+    paddingHorizontal: 14,
+    paddingVertical: 12,
     borderRadius: 10,
     alignItems: "center",
+    justifyContent: "center",
   },
   secondaryBtnText: {
     color: "#F0F7F4",
     fontSize: 14,
     fontWeight: "700",
+    textAlign: "center",
+    flexShrink: 1,
   },
   btnDisabled: {
     opacity: 0.7,
@@ -808,9 +979,12 @@ const styles = StyleSheet.create({
   },
   enableBtn: {
     backgroundColor: "#5C8374",
+    minHeight: 42,
+    paddingHorizontal: 14,
     paddingVertical: 10,
     borderRadius: 8,
     alignItems: "center",
+    justifyContent: "center",
   },
   enableBtnText: {
     color: "#FFFFFF",
@@ -911,5 +1085,51 @@ const styles = StyleSheet.create({
     fontSize: 12,
     fontWeight: "600",
     color: "#7E9E93",
+  },
+  testBtnInner: {
+    flexDirection: "row",
+    alignItems: "center",
+    justifyContent: "center",
+    gap: 8,
+    maxWidth: "100%",
+  },
+  testResultsWrap: {
+    marginTop: 10,
+    gap: 8,
+  },
+  testResultRow: {
+    flexDirection: "row",
+    alignItems: "flex-start",
+    gap: 10,
+    borderRadius: 12,
+    borderWidth: 1,
+    paddingHorizontal: 12,
+    paddingVertical: 10,
+  },
+  testResultOk: {
+    backgroundColor: "#0E2E2B",
+    borderColor: "#2F6157",
+  },
+  testResultFail: {
+    backgroundColor: "#2B131C",
+    borderColor: "#881337",
+  },
+  testResultTextCol: {
+    flex: 1,
+    gap: 2,
+  },
+  testResultTitle: {
+    color: "#F0F7F4",
+    fontSize: 13,
+    fontWeight: "700",
+  },
+  testResultModel: {
+    color: "#A7F3D0",
+    fontSize: 12,
+    fontWeight: "700",
+  },
+  testResultMsg: {
+    color: "#93B1A6",
+    fontSize: 11.5,
   },
 });

@@ -754,11 +754,6 @@ export function HomeScreen({ navigation }: Props): React.JSX.Element {
     return [];
   }, [activeTab, eventItems, killSwitchItems, taskItems]);
 
-  const canSelectInCurrentTab =
-    !searchOpen &&
-    (activeTab === "event" || activeTab === "task" || activeTab === "kill_switch") &&
-    selectableItems.length > 0;
-
   const exitSelectionMode = useCallback(() => {
     setSelectionMode(false);
     setSelectedIds(new Set());
@@ -1134,7 +1129,12 @@ export function HomeScreen({ navigation }: Props): React.JSX.Element {
   return (
     <SafeAreaView style={styles.safeArea} edges={["top", "bottom", "left", "right"]}>
       <View style={styles.header}>
-        <Text style={styles.headerTitle}>
+        <Text
+          style={styles.headerTitle}
+          numberOfLines={1}
+          adjustsFontSizeToFit
+          minimumFontScale={0.75}
+        >
           {selectionMode
             ? `${selectedIds.size} Selected`
             : searchOpen
@@ -1147,17 +1147,6 @@ export function HomeScreen({ navigation }: Props): React.JSX.Element {
           </Pressable>
         ) : (
           <View style={styles.headerIcons}>
-            {canSelectInCurrentTab ? (
-              <Pressable
-                style={styles.circleBtn}
-                onPress={() => {
-                  setSelectionMode(true);
-                  setSelectedIds(new Set());
-                }}
-              >
-                <Ionicons name="checkbox-outline" size={20} color={COLORS.textPrimary} />
-              </Pressable>
-            ) : null}
             <View ref={keyBtnRef} collapsable={false}>
               <Pressable
                 style={styles.circleBtn}
@@ -1611,11 +1600,14 @@ const styles = StyleSheet.create({
     flexDirection: "row",
     alignItems: "center",
     justifyContent: "space-between",
+    gap: 10,
     paddingHorizontal: 18,
     paddingTop: 8,
     paddingBottom: 12,
   },
   headerTitle: {
+    flex: 1,
+    minWidth: 0,
     fontSize: 30,
     fontWeight: "800",
     color: COLORS.textPrimary,
@@ -1624,6 +1616,7 @@ const styles = StyleSheet.create({
   headerIcons: {
     flexDirection: "row",
     alignItems: "center",
+    flexShrink: 0,
     gap: 10,
   },
   circleBtn: {

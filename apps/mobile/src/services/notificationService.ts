@@ -259,6 +259,7 @@ export async function showOngoingFocusTimerNotification(
   const endTimeLabel = endsAt.toLocaleTimeString(undefined, {
     hour: "numeric",
     minute: "2-digit",
+    hour12: true,
   });
   try {
     const notificationId = await Notifications.scheduleNotificationAsync({

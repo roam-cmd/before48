@@ -52,6 +52,7 @@ import type {
 } from "../types/api";
 import {
   formatCardDateTime,
+  formatDateTime12h,
   formatLocalIsoWithOffset,
   getDeviceTimezone,
   isValidHttpUrl,
@@ -84,6 +85,20 @@ const REPEAT_OPTIONS: { key: RepeatFrequency; label: string }[] = [
   { key: "monthly", label: "Monthly" },
   { key: "yearly", label: "Yearly" },
 ];
+
+function sameEpochSeconds(date: Date | null, iso: string | null | undefined): boolean {
+  if (!date && !iso) {
+    return true;
+  }
+  if (!date || !iso) {
+    return false;
+  }
+  const parsed = new Date(iso);
+  if (Number.isNaN(parsed.getTime())) {
+    return false;
+  }
+  return Math.floor(date.getTime() / 1000) === Math.floor(parsed.getTime() / 1000);
+}
 
 function parseInitialDateKey(dateKey?: string): Date {
   if (dateKey) {
@@ -360,15 +375,39 @@ export function ItemDetailScreen({ route, navigation }: Props): React.JSX.Elemen
 
   const isDirty = useMemo(() => {
     if (isCreateMode) {
-      return title.trim().length > 0 || notes.trim().length > 0 || venue.trim().length > 0;
+      return (
+        title.trim().length > 0 ||
+        notes.trim().length > 0 ||
+        venue.trim().length > 0 ||
+        cancelUrl.trim().length > 0 ||
+        eventEnd !== null ||
+        deadlineAt !== null ||
+        timeLimitMinutes !== null ||
+        repeatFrequency !== "none" ||
+        repeatUntil !== null ||
+        linkedEventId !== null ||
+        linkedTaskId !== null ||
+        Math.floor(eventStart.getTime() / 1000) !== Math.floor(defaultDate.getTime() / 1000) ||
+        Math.floor(chargeDate.getTime() / 1000) !== Math.floor(defaultDate.getTime() / 1000)
+      );
     }
     if (!item) {
       return false;
     }
+    const startChanged =
+      itemType === "kill_switch"
+        ? !sameEpochSeconds(chargeDate, item.charge_date)
+        : !sameEpochSeconds(eventStart, item.event_start);
+    const endChanged =
+      itemType === "kill_switch" ? false : !sameEpochSeconds(eventEnd, item.event_end);
+
     return (
       itemType !== item.item_type ||
       title.trim() !== item.title ||
       isAllDay !== item.is_all_day ||
+      (itemType === "task" && taskTimingMode !== deriveTaskTimingMode(item)) ||
+      startChanged ||
+      endChanged ||
       venue.trim() !== (item.venue ?? "") ||
       notes.trim() !== (item.notes ?? "") ||
       cancelUrl.trim() !== (item.cancel_url ?? "") ||
@@ -377,15 +416,20 @@ export function ItemDetailScreen({ route, navigation }: Props): React.JSX.Elemen
       isCompleted !== item.is_completed ||
       linkedEventId !== item.linked_event_id ||
       linkedTaskId !== (item.linked_task_id ?? null) ||
-      (deadlineAt ? deadlineAt.toISOString() : null) !== (item.deadline_at ?? null) ||
+      !sameEpochSeconds(deadlineAt, item.deadline_at) ||
       timeLimitMinutes !== (item.time_limit_minutes ?? null) ||
       repeatFrequency !== item.repeat_frequency ||
-      repeatIntervalText.trim() !== String(item.repeat_interval)
+      repeatIntervalText.trim() !== String(item.repeat_interval) ||
+      !sameEpochSeconds(repeatUntil, item.repeat_until)
     );
   }, [
     alertLeadHours,
     cancelUrl,
+    chargeDate,
     deadlineAt,
+    defaultDate,
+    eventEnd,
+    eventStart,
     isAllDay,
     isCanceled,
     isCompleted,
@@ -397,6 +441,8 @@ export function ItemDetailScreen({ route, navigation }: Props): React.JSX.Elemen
     notes,
     repeatFrequency,
     repeatIntervalText,
+    repeatUntil,
+    taskTimingMode,
     timeLimitMinutes,
     title,
     venue,
@@ -716,10 +762,10 @@ export function ItemDetailScreen({ route, navigation }: Props): React.JSX.Elemen
         repeat_until: repeatUntil ? repeatUntil.toISOString() : null,
       });
       if (eventPlan.kind === "scheduled_3d") {
-        return `3-day Event reminder scheduled for ${eventPlan.triggerAt.toLocaleString()}`;
+        return `3-day Event reminder scheduled for ${formatDateTime12h(eventPlan.triggerAt)}`;
       }
       if (eventPlan.kind === "soon") {
-        return `Upcoming Event reminder scheduled for ${eventPlan.triggerAt.toLocaleString()}`;
+        return `Upcoming Event reminder scheduled for ${formatDateTime12h(eventPlan.triggerAt)}`;
       }
       return null;
     }
@@ -746,9 +792,9 @@ export function ItemDetailScreen({ route, navigation }: Props): React.JSX.Elemen
       return "Charge date is overdue — no alert scheduled.";
     }
     if (plan.kind === "urgent") {
-      return `Urgent (<${leadLabel} left): reminder scheduled for ${plan.triggerAt.toLocaleString()}`;
+      return `Urgent (<${leadLabel} left): reminder scheduled for ${formatDateTime12h(plan.triggerAt)}`;
     }
-    return `Kill Switch alert (${leadLabel} before) scheduled for ${plan.triggerAt.toLocaleString()}`;
+    return `Kill Switch alert (${leadLabel} before) scheduled for ${formatDateTime12h(plan.triggerAt)}`;
   }, [
     alertLeadHours,
     chargeDate,

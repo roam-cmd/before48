@@ -34,6 +34,25 @@ export function normalizeDateOnlyRenewal(date: Date): Date {
   return normalized;
 }
 
+export function formatTime12h(date: Date): string {
+  return date.toLocaleTimeString(undefined, {
+    hour: "numeric",
+    minute: "2-digit",
+    hour12: true,
+  });
+}
+
+export function formatDateTime12h(date: Date): string {
+  return date.toLocaleString(undefined, {
+    weekday: "short",
+    month: "short",
+    day: "numeric",
+    hour: "numeric",
+    minute: "2-digit",
+    hour12: true,
+  });
+}
+
 export function formatCardDateTime(iso: string | null, isAllDay: boolean): string {
   if (!iso) {
     return "No date set";
@@ -50,13 +69,7 @@ export function formatCardDateTime(iso: string | null, isAllDay: boolean): strin
       year: "numeric",
     });
   }
-  return parsed.toLocaleString(undefined, {
-    weekday: "short",
-    month: "short",
-    day: "numeric",
-    hour: "numeric",
-    minute: "2-digit",
-  });
+  return formatDateTime12h(parsed);
 }
 
 export function isValidHttpUrl(value: string): boolean {

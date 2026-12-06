@@ -44,11 +44,19 @@ function formatCompactPill(
   if (isAllDay) {
     return start.toLocaleDateString(undefined, { month: "short", day: "numeric" });
   }
-  const startStr = start.toLocaleTimeString(undefined, { hour: "numeric", minute: "2-digit" });
+  const startStr = start.toLocaleTimeString(undefined, {
+    hour: "numeric",
+    minute: "2-digit",
+    hour12: true,
+  });
   if (endIso) {
     const end = new Date(endIso);
     if (!Number.isNaN(end.getTime()) && end.getTime() > start.getTime()) {
-      const endStr = end.toLocaleTimeString(undefined, { hour: "numeric", minute: "2-digit" });
+      const endStr = end.toLocaleTimeString(undefined, {
+        hour: "numeric",
+        minute: "2-digit",
+        hour12: true,
+      });
       return `${startStr} – ${endStr}`;
     }
   }
