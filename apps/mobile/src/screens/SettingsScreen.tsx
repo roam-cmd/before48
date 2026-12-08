@@ -14,9 +14,15 @@ import {
 } from "react-native";
 import { SafeAreaView } from "react-native-safe-area-context";
 
+import {
+  listDeletedItems,
+  restoreItem,
+  restoreItemsBulk,
+} from "../api/client";
 import { ConfirmModal, type ConfirmModalTone } from "../components/ConfirmModal";
 import { ToastBanner, type ToastState } from "../components/ToastBanner";
 import type { RootStackParamList } from "../navigation/types";
+import type { DeletedItemRecord } from "../services/localDb";
 import {
   testVisionApiKeys,
   type VisionKeyTestResult,
@@ -79,6 +85,10 @@ export function SettingsScreen({ navigation }: Props): React.JSX.Element {
   const [showAuthPassword, setShowAuthPassword] = useState<boolean>(false);
   const [authBusy, setAuthBusy] = useState<boolean>(false);
   const [syncingNow, setSyncingNow] = useState<boolean>(false);
+  const [deletedItems, setDeletedItems] = useState<DeletedItemRecord[]>([]);
+  const [showDeletedList, setShowDeletedList] = useState<boolean>(false);
+  const [restoringId, setRestoringId] = useState<string | null>(null);
+  const [restoringAll, setRestoringAll] = useState<boolean>(false);
   const [dialog, setDialog] = useState<{
     title: string;
     message: string;
@@ -92,11 +102,12 @@ export function SettingsScreen({ navigation }: Props): React.JSX.Element {
   useEffect(() => {
     let active = true;
     const load = async () => {
-      const [keys, devId, granted, existingSession] = await Promise.all([
+      const [keys, devId, granted, existingSession, deletedList] = await Promise.all([
         getVisionKeys(),
         getOrCreateDeviceId(),
         getNotificationPermissionGranted(),
         getCloudAuthSession(),
+        listDeletedItems(),
       ]);
       if (!active) {
         return;
@@ -115,6 +126,7 @@ export function SettingsScreen({ navigation }: Props): React.JSX.Element {
       setDeviceId(devId);
       setNotifGranted(granted);
       setCloudSession(existingSession);
+      setDeletedItems(deletedList);
       if (existingSession?.serverUrl) {
         setSyncServerUrl(existingSession.serverUrl);
       }
@@ -436,6 +448,70 @@ export function SettingsScreen({ navigation }: Props): React.JSX.Element {
           setCloudSession(null);
           setToast({ message: "Signed out — running in local-only mode.", icon: "cloud-offline-outline" });
         });
+      },
+    });
+  };
+
+  const handleRestoreOne = async (entry: DeletedItemRecord) => {
+    setRestoringId(entry.id);
+    try {
+      await restoreItem(entry.id);
+      setDeletedItems((prev) => prev.filter((item) => item.id !== entry.id));
+      setToast({
+        message: `Restored "${entry.title}"`,
+        icon: "refresh-circle",
+      });
+    } catch (err) {
+      setDialog({
+        title: "Restore Failed",
+        message: err instanceof Error ? err.message : "Could not restore item.",
+        tone: "warning",
+        confirmLabel: "OK",
+        cancelLabel: null,
+        onConfirm: () => setDialog(null),
+      });
+    } finally {
+      setRestoringId(null);
+    }
+  };
+
+  const handleRestoreAll = () => {
+    if (deletedItems.length === 0) {
+      return;
+    }
+    const count = deletedItems.length;
+    setDialog({
+      title: `Restore All ${count} Item${count === 1 ? "" : "s"}?`,
+      message: "All deleted tasks, events, and bills will return to your active lists and sync to cloud.",
+      tone: "primary",
+      confirmLabel: "Restore All",
+      cancelLabel: "Cancel",
+      onConfirm: () => {
+        setDialog(null);
+        setRestoringAll(true);
+        void (async () => {
+          try {
+            const ids = deletedItems.map((entry) => entry.id);
+            await restoreItemsBulk(ids);
+            setDeletedItems([]);
+            setShowDeletedList(false);
+            setToast({
+              message: `Restored ${ids.length} item${ids.length === 1 ? "" : "s"}!`,
+              icon: "refresh-circle",
+            });
+          } catch (err) {
+            setDialog({
+              title: "Restore Failed",
+              message: err instanceof Error ? err.message : "Could not restore deleted items.",
+              tone: "warning",
+              confirmLabel: "OK",
+              cancelLabel: null,
+              onConfirm: () => setDialog(null),
+            });
+          } finally {
+            setRestoringAll(false);
+          }
+        })();
       },
     });
   };
@@ -808,6 +884,92 @@ export function SettingsScreen({ navigation }: Props): React.JSX.Element {
           )}
         </View>
 
+        <Text style={styles.sectionTitle}>
+          Recently Deleted{deletedItems.length > 0 ? ` (${deletedItems.length})` : ""}
+        </Text>
+        <View style={styles.infoBox}>
+          {deletedItems.length === 0 ? (
+            <Text style={styles.helperText}>
+              No recently deleted items. Deleted tasks, events, and bills appear here so you can
+              restore them anytime.
+            </Text>
+          ) : (
+            <>
+              <Text style={styles.helperText}>
+                {deletedItems.length} deleted item{deletedItems.length === 1 ? "" : "s"} stored
+                locally. Restore any item to bring it back to your active lists and sync it across
+                devices.
+              </Text>
+              <View style={styles.deletedActionRow}>
+                <Pressable
+                  style={[styles.secondaryBtn, styles.flexBtn]}
+                  onPress={() => setShowDeletedList((prev) => !prev)}
+                >
+                  <Text
+                    style={styles.secondaryBtnText}
+                    numberOfLines={1}
+                    adjustsFontSizeToFit
+                    minimumFontScale={0.82}
+                  >
+                    {showDeletedList ? "Hide List ▲" : `View Deleted (${deletedItems.length}) ▼`}
+                  </Text>
+                </Pressable>
+                <Pressable
+                  style={[styles.primaryBtn, styles.flexBtn, restoringAll && styles.btnDisabled]}
+                  onPress={handleRestoreAll}
+                  disabled={restoringAll}
+                >
+                  <Text
+                    style={styles.primaryBtnText}
+                    numberOfLines={1}
+                    adjustsFontSizeToFit
+                    minimumFontScale={0.82}
+                  >
+                    {restoringAll ? "Restoring..." : "Restore All"}
+                  </Text>
+                </Pressable>
+              </View>
+              {showDeletedList ? (
+                <View style={styles.deletedListWrap}>
+                  {deletedItems.map((entry) => {
+                    const isRestoring = restoringId === entry.id;
+                    const typeBadge =
+                      entry.item_type === "task"
+                        ? "Task"
+                        : entry.item_type === "event"
+                          ? "Event"
+                          : "Bill";
+                    return (
+                      <View key={entry.id} style={styles.deletedItemRow}>
+                        <View style={styles.deletedItemInfo}>
+                          <View style={styles.deletedItemTitleRow}>
+                            <Text style={styles.deletedTypePill}>{typeBadge}</Text>
+                            <Text style={styles.deletedItemTitle} numberOfLines={1}>
+                              {entry.title}
+                            </Text>
+                          </View>
+                          <Text style={styles.deletedItemMeta} numberOfLines={1}>
+                            Deleted {formatDateTime12h(new Date(entry.deleted_at))}
+                          </Text>
+                        </View>
+                        <Pressable
+                          style={[styles.restoreOneBtn, isRestoring && styles.btnDisabled]}
+                          onPress={() => void handleRestoreOne(entry)}
+                          disabled={isRestoring || restoringAll}
+                        >
+                          <Text style={styles.restoreOneBtnText}>
+                            {isRestoring ? "..." : "Restore"}
+                          </Text>
+                        </Pressable>
+                      </View>
+                    );
+                  })}
+                </View>
+              ) : null}
+            </>
+          )}
+        </View>
+
         <Text style={styles.sectionTitle}>Alerts &amp; Reminders</Text>
         <View style={styles.infoBox}>
           <Text style={styles.infoText}>
@@ -1131,5 +1293,69 @@ const styles = StyleSheet.create({
   testResultMsg: {
     color: "#93B1A6",
     fontSize: 11.5,
+  },
+  deletedActionRow: {
+    flexDirection: "row",
+    gap: 10,
+  },
+  deletedListWrap: {
+    gap: 8,
+    marginTop: 4,
+  },
+  deletedItemRow: {
+    flexDirection: "row",
+    alignItems: "center",
+    justifyContent: "space-between",
+    gap: 10,
+    backgroundColor: "#0D2326",
+    borderWidth: 1,
+    borderColor: "#2A5858",
+    borderRadius: 10,
+    paddingHorizontal: 10,
+    paddingVertical: 9,
+  },
+  deletedItemInfo: {
+    flex: 1,
+    minWidth: 0,
+    gap: 3,
+  },
+  deletedItemTitleRow: {
+    flexDirection: "row",
+    alignItems: "center",
+    gap: 6,
+  },
+  deletedTypePill: {
+    fontSize: 10,
+    fontWeight: "800",
+    color: "#A7F3D0",
+    backgroundColor: "#183D3D",
+    borderRadius: 6,
+    paddingHorizontal: 6,
+    paddingVertical: 2,
+    overflow: "hidden",
+  },
+  deletedItemTitle: {
+    flex: 1,
+    fontSize: 13,
+    fontWeight: "700",
+    color: "#F0F7F4",
+  },
+  deletedItemMeta: {
+    fontSize: 11,
+    color: "#93B1A6",
+  },
+  restoreOneBtn: {
+    backgroundColor: "#5C8374",
+    borderRadius: 8,
+    paddingHorizontal: 11,
+    paddingVertical: 7,
+    alignItems: "center",
+    justifyContent: "center",
+    flexShrink: 0,
+  },
+  restoreOneBtnText: {
+    color: "#FFFFFF",
+    fontSize: 12,
+    fontWeight: "700",
   },
 });

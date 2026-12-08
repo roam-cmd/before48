@@ -63,11 +63,10 @@
       "expo-sqlite"
     ],
     "extra": {
-      "releaseLabel": "v1.0.11",
+      "releaseLabel": "v1.0.12",
       "releaseNotes": [
-        "Removed the top header checkbox button for a cleaner header (long-press any card to multi-select)",
-        "Fixed button alignment in Settings so Save API Keys and Test Keys & Detect Models sit cleanly full-width",
-        "Improved header title and modal button centering across compact Android screens"
+        "Added a Recently Deleted section in Settings so you can view deleted tasks, events, and bills and restore them anytime",
+        "Supports 1-tap individual Restore and Restore All with automatic cloud sync across devices"
       ],
       "eas": {
         "projectId": "2b829575-2035-4233-b850-f51f75e23784"

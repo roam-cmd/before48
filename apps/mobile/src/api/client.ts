@@ -5,8 +5,12 @@ import {
   dbDeleteItemsBulk,
   dbGetAnalytics,
   dbGetItem,
+  dbListDeletedItems,
   dbListItems,
+  dbRestoreItem,
+  dbRestoreItemsBulk,
   dbUpdateItem,
+  type DeletedItemRecord,
 } from "../services/localDb";
 import { generateLocalIcs } from "../services/localIcsService";
 import {
@@ -167,6 +171,24 @@ export async function bulkDeleteItems(
   itemIds: string[],
 ): Promise<{ deleted_count: number }> {
   const result = await dbDeleteItemsBulk(itemIds);
+  triggerBackgroundCloudSync();
+  return result;
+}
+
+export async function listDeletedItems(): Promise<DeletedItemRecord[]> {
+  return dbListDeletedItems();
+}
+
+export async function restoreItem(itemId: string): Promise<ItemResponse> {
+  const restored = await dbRestoreItem(itemId);
+  triggerBackgroundCloudSync();
+  return restored;
+}
+
+export async function restoreItemsBulk(
+  itemIds: string[],
+): Promise<{ restored_count: number }> {
+  const result = await dbRestoreItemsBulk(itemIds);
   triggerBackgroundCloudSync();
   return result;
 }

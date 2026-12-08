@@ -15,7 +15,8 @@
     <img src="https://img.shields.io/badge/License-MIT-183D3D?style=for-the-badge" alt="MIT License" /></a>
 </p>
 
-
+> [!WARNING]
+> **Early-Stage Disclaimer:** Before48 is under active personal development and has **not been thoroughly tested** across all Android devices, OS versions, or edge cases yet. Expect occasional bugs or breaking changes—avoid relying on it as your sole backup for mission-critical deadlines or billing alerts.
 
 ---
 

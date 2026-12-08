@@ -584,3 +584,19 @@
 ### Verification
 - `cd apps/mobile && npm run typecheck && npm run lint && npm test` — 0 errors, 23/23 Vitest tests passed
 - `cd apps/mobile && npx expo export --platform android` — bundled cleanly (1544 modules)
+
+
+---
+
+## 2026-12-08 — Recently Deleted & 1-Tap Restore
+
+### What Changed
+- **SQLite Restore Queries (`apps/mobile/src/services/localDb.ts`, `apps/mobile/src/api/client.ts`):**
+  - Added `DeletedItemRecord`, `dbListDeletedItems()`, `dbRestoreItem()`, and `dbRestoreItemsBulk()` to list soft-deleted rows (`deleted_at IS NOT NULL`) and restore them by clearing `deleted_at`, removing pending tombstones from `deleted_items`, and bumping `updated_at` so cloud sync cleanly resurrects them on the server.
+  - Exported `listDeletedItems`, `restoreItem`, and `restoreItemsBulk` in `client.ts` with automatic background cloud sync.
+- **Settings UI (`apps/mobile/src/screens/SettingsScreen.tsx`):**
+  - Added a collapsible **Recently Deleted** section below Cloud Account & Multi-Device Sync with **View Deleted (N)**, **Restore All** (with confirmation modal), and per-item **Restore** buttons showing item type, title, and deletion timestamp in 12-hour AM/PM format.
+
+### Verification
+- `cd apps/mobile && npm run typecheck && npm run lint && npm test` — 0 errors, 23/23 Vitest tests passed
+- `cd apps/mobile && npx expo export --platform android` — bundled cleanly (1544 modules)

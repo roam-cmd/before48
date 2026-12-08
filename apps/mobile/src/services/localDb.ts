@@ -42,6 +42,11 @@ interface ItemRow {
   repeat_until: string | null;
   created_at: string;
   updated_at: string;
+  deleted_at?: string | null;
+}
+
+export interface DeletedItemRecord extends ItemResponse {
+  deleted_at: string;
 }
 
 interface CompletionRow {
@@ -696,6 +701,54 @@ export async function dbDeleteItemsBulk(itemIds: string[]): Promise<{ deleted_co
     }
   });
   return { deleted_count: itemIds.length };
+}
+
+export async function dbListDeletedItems(): Promise<DeletedItemRecord[]> {
+  const db = await getDb();
+  const rows = await db.getAllAsync<ItemRow>(
+    "SELECT * FROM captured_items WHERE deleted_at IS NOT NULL ORDER BY deleted_at DESC",
+  );
+  return rows.map((row) => ({
+    ...rowToItemResponse(row),
+    deleted_at: row.deleted_at ?? row.updated_at,
+  }));
+}
+
+export async function dbRestoreItem(itemId: string): Promise<ItemResponse> {
+  const db = await getDb();
+  const nowIso = new Date().toISOString();
+  await db.withTransactionAsync(async () => {
+    await db.runAsync(
+      "UPDATE captured_items SET deleted_at = NULL, updated_at = ? WHERE id = ?",
+      nowIso,
+      itemId,
+    );
+    await db.runAsync("DELETE FROM deleted_items WHERE id = ?", itemId);
+  });
+  lastResetSyncDateYmd = null;
+  return dbGetItem(itemId);
+}
+
+export async function dbRestoreItemsBulk(
+  itemIds: string[],
+): Promise<{ restored_count: number }> {
+  if (itemIds.length === 0) {
+    return { restored_count: 0 };
+  }
+  const db = await getDb();
+  const nowIso = new Date().toISOString();
+  await db.withTransactionAsync(async () => {
+    for (const itemId of itemIds) {
+      await db.runAsync(
+        "UPDATE captured_items SET deleted_at = NULL, updated_at = ? WHERE id = ?",
+        nowIso,
+        itemId,
+      );
+      await db.runAsync("DELETE FROM deleted_items WHERE id = ?", itemId);
+    }
+  });
+  lastResetSyncDateYmd = null;
+  return { restored_count: itemIds.length };
 }
 
 export interface SyncCompletionSnapshot {
