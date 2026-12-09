@@ -641,3 +641,14 @@
 ### Verification
 - `cd apps/mobile && npm run typecheck && npm run lint && npm test` — 0 errors, 23/23 Vitest tests passed
 - `cd apps/mobile && npx expo export --platform android` — bundled cleanly (1544 modules)
+
+
+---
+
+## 2026-12-09 — Flip Task Swipe Direction to Left-to-Right (Swipe Right = Done)
+
+### What Changed
+- Updated `SwipeableTaskCard.tsx`, `TaskTimelineView.tsx`, `TutorialOverlay.tsx`, and `README.md` so swiping **left-to-right (swipe right)** marks active tasks Done / confirms Missed tasks (revealing the green backdrop on the left), and swiping **right-to-left (swipe left)** undoes completed tasks (revealing Undo on the right).
+
+### Verification
+- `cd apps/mobile && npm run typecheck && npm run lint && npm test` — 0 errors, 23/23 Vitest tests passed

@@ -314,9 +314,9 @@ function TaskTimelineViewComponent({
               imageSource={source}
               selectionMode={selectionMode}
               selected={selectedIds?.has(task.id) ?? false}
-              swipeLeftLabel={isMissed ? "Confirm" : "Done"}
-              swipeLeftColor={isMissed ? COLORS.primary : COLORS.doneGreen}
-              onSwipeLeft={
+              swipeRightLabel={isMissed ? "Confirm" : "Done"}
+              swipeRightColor={isMissed ? COLORS.primary : COLORS.doneGreen}
+              onSwipeRight={
                 isMissed && onAcknowledgeMissed ? () => onAcknowledgeMissed(task) : undefined
               }
               onStartTimer={onStartTimer ? () => onStartTimer(task) : undefined}
@@ -363,8 +363,8 @@ function TaskTimelineViewComponent({
     <View style={styles.container}>
       {hasActiveTasks ? (
         <View style={styles.swipeHintRow}>
-          <Ionicons name="arrow-back" size={12} color={COLORS.accent} />
-          <Text style={styles.swipeHintText}>Swipe left on a task to mark Done</Text>
+          <Ionicons name="arrow-forward" size={12} color={COLORS.accent} />
+          <Text style={styles.swipeHintText}>Swipe right on a task to mark Done</Text>
         </View>
       ) : null}
 
@@ -377,7 +377,7 @@ function TaskTimelineViewComponent({
                 Missed · Broken Chain ({missedTasks.length})
               </Text>
             </View>
-            <Text style={styles.missedSubHint}>Swipe left to confirm</Text>
+            <Text style={styles.missedSubHint}>Swipe right to confirm</Text>
           </View>
           {missedTasks.map(({ task, reason }, idx) =>
             renderNodeRow(task, idx === 0, idx === missedTasks.length - 1, false, reason),

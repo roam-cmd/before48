@@ -63,12 +63,10 @@
       "expo-sqlite"
     ],
     "extra": {
-      "releaseLabel": "v1.0.14",
+      "releaseLabel": "v1.0.15",
       "releaseNotes": [
-        "Fixed an issue where swiping a task Done and refreshing could revert it back to active during background cloud sync",
-        "Fixed Weekly, Monthly, and Yearly tasks turning red (Missed) the day after creation — they now only count as missed after a full cycle passes",
-        "Split completed tasks into Done · Today (recurring habits, resets next cycle) and a collapsible One-Time Done history section below it",
-        "Sub-tasks under a One-Time parent task are now automatically capped to stay on or before the parent task's date, and Heatmap counts match Done history 1:1"
+        "Changed task swipe gestures everywhere to left-to-right (swipe right) to mark Done or confirm Missed tasks",
+        "Swipe right-to-left (swipe left) on completed tasks in Done to undo"
       ],
       "eas": {
         "projectId": "2b829575-2035-4233-b850-f51f75e23784"

@@ -12,9 +12,9 @@ interface SwipeableTaskCardProps {
   imageSource: ProofImageSource | null;
   selectionMode?: boolean;
   selected?: boolean;
-  swipeLeftLabel?: string;
-  swipeLeftColor?: string;
-  onSwipeLeft?: () => void;
+  swipeRightLabel?: string;
+  swipeRightColor?: string;
+  onSwipeRight?: () => void;
   onStartTimer?: () => void;
   onPressCard: () => void;
   onLongPress?: () => void;
@@ -30,9 +30,9 @@ export function SwipeableTaskCard({
   imageSource,
   selectionMode = false,
   selected = false,
-  swipeLeftLabel = "Done",
-  swipeLeftColor = COLORS.doneGreen,
-  onSwipeLeft,
+  swipeRightLabel = "Done",
+  swipeRightColor = COLORS.doneGreen,
+  onSwipeRight,
   onStartTimer,
   onPressCard,
   onLongPress,
@@ -46,8 +46,8 @@ export function SwipeableTaskCard({
   selectionModeRef.current = selectionMode;
   const onToggleRef = useRef(onToggleCompleted);
   onToggleRef.current = onToggleCompleted;
-  const onSwipeLeftRef = useRef(onSwipeLeft);
-  onSwipeLeftRef.current = onSwipeLeft;
+  const onSwipeRightRef = useRef(onSwipeRight);
+  onSwipeRightRef.current = onSwipeRight;
 
   const snapBack = () => {
     Animated.spring(translateX, {
@@ -70,27 +70,27 @@ export function SwipeableTaskCard({
           if (!isHorizontal) {
             return false;
           }
-          // Active tasks swipe left (dx < 0); Done tasks swipe right (dx > 0).
-          return isCompletedRef.current ? gesture.dx > 0 : gesture.dx < 0;
+          // Active tasks swipe right (dx > 0); Done tasks swipe left (dx < 0).
+          return isCompletedRef.current ? gesture.dx < 0 : gesture.dx > 0;
         },
         onPanResponderTerminationRequest: () => false,
         onPanResponderMove: (_, gesture) => {
           if (isCompletedRef.current) {
-            const clamped = Math.max(0, Math.min(SWIPE_MAX_PX, gesture.dx));
+            const clamped = Math.min(0, Math.max(-SWIPE_MAX_PX, gesture.dx));
             translateX.setValue(clamped);
           } else {
-            const clamped = Math.min(0, Math.max(-SWIPE_MAX_PX, gesture.dx));
+            const clamped = Math.max(0, Math.min(SWIPE_MAX_PX, gesture.dx));
             translateX.setValue(clamped);
           }
         },
         onPanResponderRelease: (_, gesture) => {
           const triggered = isCompletedRef.current
-            ? gesture.dx >= SWIPE_TRIGGER_PX
-            : gesture.dx <= -SWIPE_TRIGGER_PX;
+            ? gesture.dx <= -SWIPE_TRIGGER_PX
+            : gesture.dx >= SWIPE_TRIGGER_PX;
           snapBack();
           if (triggered) {
-            if (!isCompletedRef.current && onSwipeLeftRef.current) {
-              onSwipeLeftRef.current();
+            if (!isCompletedRef.current && onSwipeRightRef.current) {
+              onSwipeRightRef.current();
             } else {
               onToggleRef.current(!isCompletedRef.current);
             }
@@ -110,22 +110,22 @@ export function SwipeableTaskCard({
           styles.backdrop,
           item.is_completed
             ? styles.backdropUndo
-            : [styles.backdropDone, { backgroundColor: swipeLeftColor }],
+            : [styles.backdropDone, { backgroundColor: swipeRightColor }],
         ]}
       >
         {item.is_completed ? (
           <View style={styles.actionLabelRow}>
-            <Ionicons name="arrow-undo" size={16} color={COLORS.white} />
             <Text style={styles.actionText}>Undo</Text>
+            <Ionicons name="arrow-undo" size={16} color={COLORS.white} />
           </View>
         ) : (
           <View style={styles.actionLabelRow}>
-            <Text style={styles.actionText}>{swipeLeftLabel}</Text>
             <Ionicons
-              name={onSwipeLeft ? "arrow-down-circle" : "checkmark-circle"}
+              name={onSwipeRight ? "arrow-down-circle" : "checkmark-circle"}
               size={18}
               color={COLORS.white}
             />
+            <Text style={styles.actionText}>{swipeRightLabel}</Text>
           </View>
         )}
       </View>
@@ -175,11 +175,11 @@ const styles = StyleSheet.create({
   },
   backdropDone: {
     backgroundColor: COLORS.doneGreen,
-    justifyContent: "flex-end",
+    justifyContent: "flex-start",
   },
   backdropUndo: {
     backgroundColor: COLORS.primary,
-    justifyContent: "flex-start",
+    justifyContent: "flex-end",
   },
   actionLabelRow: {
     flexDirection: "row",
