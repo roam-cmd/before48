@@ -499,6 +499,7 @@ export function ItemDetailScreen({ route, navigation }: Props): React.JSX.Elemen
           createPayload.event_start = formatLocalIsoWithOffset(eventStart);
           createPayload.event_end = eventEnd ? formatLocalIsoWithOffset(eventEnd) : null;
           createPayload.venue = venue.trim() ? venue.trim() : null;
+          createPayload.is_completed = isCompleted;
         } else if (itemType === "task") {
           createPayload.event_start = formatLocalIsoWithOffset(eventStart);
           createPayload.event_end =
@@ -536,6 +537,7 @@ export function ItemDetailScreen({ route, navigation }: Props): React.JSX.Elemen
           updatePayload.event_start = formatLocalIsoWithOffset(eventStart);
           updatePayload.event_end = eventEnd ? formatLocalIsoWithOffset(eventEnd) : null;
           updatePayload.venue = venue.trim() ? venue.trim() : null;
+          updatePayload.is_completed = isCompleted;
         } else if (itemType === "task") {
           updatePayload.event_start = formatLocalIsoWithOffset(eventStart);
           updatePayload.event_end =
@@ -753,10 +755,14 @@ export function ItemDetailScreen({ route, navigation }: Props): React.JSX.Elemen
     const safeInt = Number.isNaN(parsedInt) ? 1 : Math.max(1, parsedInt);
 
     if (itemType === "event") {
+      if (isCompleted) {
+        return "Attended — saved in calendar & progress history.";
+      }
       const eventPlan = computeEventReminderSchedule({
         item_type: "event",
         event_start: eventStart.toISOString(),
         is_all_day: isAllDay,
+        is_completed: isCompleted,
         repeat_frequency: repeatFrequency,
         repeat_interval: safeInt,
         repeat_until: repeatUntil ? repeatUntil.toISOString() : null,
@@ -801,6 +807,7 @@ export function ItemDetailScreen({ route, navigation }: Props): React.JSX.Elemen
     eventStart,
     isAllDay,
     isCanceled,
+    isCompleted,
     itemType,
     repeatFrequency,
     repeatIntervalText,
@@ -965,6 +972,11 @@ export function ItemDetailScreen({ route, navigation }: Props): React.JSX.Elemen
               placeholder="Optional venue or address"
               placeholderTextColor="#6F9488"
             />
+
+            <View style={styles.switchRow}>
+              <Text style={styles.label}>Mark Attended (Happened)</Text>
+              <Switch value={isCompleted} onValueChange={setIsCompleted} />
+            </View>
 
             {scheduleSummary ? (
               <View style={styles.alertInfoBox}>

@@ -151,6 +151,7 @@ export function HomeScreen({ navigation }: Props): React.JSX.Element {
   const [selectionMode, setSelectionMode] = useState<boolean>(false);
   const [selectedIds, setSelectedIds] = useState<Set<string>>(() => new Set());
   const [bulkBusy, setBulkBusy] = useState<boolean>(false);
+  const [showAttendedEvents, setShowAttendedEvents] = useState<boolean>(false);
   const [acknowledgedMissedIds, setAcknowledgedMissedIds] = useState<Set<string>>(() => new Set());
   const [timerTask, setTimerTask] = useState<ItemResponse | null>(null);
   const [activeTimer, setActiveTimer] = useState<ActiveFocusTimer | null>(null);
@@ -604,9 +605,19 @@ export function HomeScreen({ navigation }: Props): React.JSX.Element {
     });
     try {
       const updated = await updateItem(item.id, { is_completed: nextCompleted });
+      if (item.item_type === "event") {
+        await syncItemNotification(updated);
+      }
       setItems((prev) => prev.map((entry) => (entry.id === updated.id ? updated : entry)));
+      const isEv = item.item_type === "event";
       setToast({
-        message: nextCompleted ? `Completed "${item.title}"` : `Moved "${item.title}" back to active`,
+        message: nextCompleted
+          ? isEv
+            ? `Marked "${item.title}" as Attended`
+            : `Completed "${item.title}"`
+          : isEv
+            ? `Moved "${item.title}" back to upcoming`
+            : `Moved "${item.title}" back to active`,
         icon: nextCompleted ? "checkmark-circle" : "arrow-undo",
         actionLabel: "Undo",
         onAction: () => void handleToggleCompleted(updated, !nextCompleted),
@@ -630,6 +641,14 @@ export function HomeScreen({ navigation }: Props): React.JSX.Element {
   const eventItems = useMemo(
     () => items.filter((item) => item.item_type === "event"),
     [items],
+  );
+  const activeEventItems = useMemo(
+    () => eventItems.filter((item) => !item.is_completed),
+    [eventItems],
+  );
+  const attendedEventItems = useMemo(
+    () => eventItems.filter((item) => item.is_completed),
+    [eventItems],
   );
   const eventAndBillItems = useMemo(
     () => items.filter((item) => item.item_type !== "task"),
@@ -681,7 +700,7 @@ export function HomeScreen({ navigation }: Props): React.JSX.Element {
       return searchResults;
     }
     if (activeTab === "event") {
-      return eventItems;
+      return activeEventItems;
     }
     if (activeTab === "kill_switch") {
       return killSwitchItems;
@@ -691,9 +710,9 @@ export function HomeScreen({ navigation }: Props): React.JSX.Element {
     }
     return taskItems;
   }, [
+    activeEventItems,
     activeTab,
     calendarDayItems,
-    eventItems,
     killSwitchItems,
     searchOpen,
     searchResults,
@@ -743,7 +762,7 @@ export function HomeScreen({ navigation }: Props): React.JSX.Element {
 
   const selectableItems = useMemo(() => {
     if (activeTab === "event") {
-      return eventItems;
+      return activeEventItems;
     }
     if (activeTab === "task") {
       return taskItems;
@@ -1020,6 +1039,10 @@ export function HomeScreen({ navigation }: Props): React.JSX.Element {
               <View style={styles.legendItem}>
                 <View style={[styles.legendDot, { backgroundColor: EVENT_DOT_COLOR }]} />
                 <Text style={styles.legendLabel}>Event</Text>
+              </View>
+              <View style={styles.legendItem}>
+                <View style={[styles.legendDot, { backgroundColor: TASK_DONE_COLOR }]} />
+                <Text style={styles.legendLabel}>Attended</Text>
               </View>
               <View style={styles.legendItem}>
                 <View style={[styles.legendDot, { backgroundColor: KILL_SWITCH_DOT_COLOR }]} />
@@ -1343,8 +1366,37 @@ export function HomeScreen({ navigation }: Props): React.JSX.Element {
             data={listData}
             keyExtractor={(item) => item.id}
             ListHeaderComponent={calendarHeader}
+            ListFooterComponent={
+              !searchOpen && activeTab === "event" && attendedEventItems.length > 0 ? (
+                <View style={styles.attendedSection}>
+                  <Pressable
+                    style={styles.attendedHeader}
+                    onPress={() => setShowAttendedEvents((prev) => !prev)}
+                  >
+                    <View style={styles.attendedTitleRow}>
+                      <Ionicons name="checkmark-circle" size={16} color={COLORS.doneGreen} />
+                      <Text style={styles.attendedHeading}>
+                        Past / Attended ({attendedEventItems.length})
+                      </Text>
+                    </View>
+                    <Ionicons
+                      name={showAttendedEvents ? "chevron-up" : "chevron-down"}
+                      size={18}
+                      color={COLORS.accent}
+                    />
+                  </Pressable>
+                  {showAttendedEvents
+                    ? attendedEventItems.map((ev) => (
+                        <React.Fragment key={ev.id}>{renderCard({ item: ev })}</React.Fragment>
+                      ))
+                    : null}
+                </View>
+              ) : undefined
+            }
             contentContainerStyle={
-              listData.length === 0 && activeTab !== "calendar"
+              listData.length === 0 &&
+              activeTab !== "calendar" &&
+              !(activeTab === "event" && attendedEventItems.length > 0)
                 ? styles.emptyContainer
                 : styles.listContent
             }
@@ -1353,20 +1405,26 @@ export function HomeScreen({ navigation }: Props): React.JSX.Element {
             }
             renderItem={renderCard}
             ListEmptyComponent={
-              <View style={styles.emptyBox}>
-                <Text style={styles.emptyTitle}>
-                  {searchOpen
-                    ? "No matching items"
-                    : activeTab === "calendar"
-                      ? `No ${calendarTab === "tasks" ? "tasks" : "events"} on this day`
-                      : `No ${TAB_TITLES[activeTab].toLowerCase()} yet`}
-                </Text>
-                <Text style={styles.emptySub}>
-                  {searchOpen
-                    ? "Try a different title, venue, or note keyword."
-                    : "Tap + in the top right to capture with Camera, Upload, or Add Manually."}
-                </Text>
-              </View>
+              !searchOpen && activeTab === "event" && attendedEventItems.length > 0 ? (
+                <View style={styles.noUpcomingBox}>
+                  <Text style={styles.noUpcomingText}>No upcoming events</Text>
+                </View>
+              ) : (
+                <View style={styles.emptyBox}>
+                  <Text style={styles.emptyTitle}>
+                    {searchOpen
+                      ? "No matching items"
+                      : activeTab === "calendar"
+                        ? `No ${calendarTab === "tasks" ? "tasks" : "events"} on this day`
+                        : `No ${TAB_TITLES[activeTab].toLowerCase()} yet`}
+                  </Text>
+                  <Text style={styles.emptySub}>
+                    {searchOpen
+                      ? "Try a different title, venue, or note keyword."
+                      : "Tap + in the top right to capture with Camera, Upload, or Add Manually."}
+                  </Text>
+                </View>
+              )
             }
           />
         )}
@@ -2075,5 +2133,39 @@ const styles = StyleSheet.create({
   },
   selectionDisabled: {
     opacity: 0.45,
+  },
+  attendedSection: {
+    marginTop: 10,
+    gap: 8,
+  },
+  attendedHeader: {
+    flexDirection: "row",
+    alignItems: "center",
+    justifyContent: "space-between",
+    backgroundColor: COLORS.surface,
+    borderWidth: 1,
+    borderColor: COLORS.border,
+    borderRadius: 14,
+    paddingHorizontal: 14,
+    paddingVertical: 11,
+  },
+  attendedTitleRow: {
+    flexDirection: "row",
+    alignItems: "center",
+    gap: 8,
+  },
+  attendedHeading: {
+    color: COLORS.textPrimary,
+    fontSize: 13.5,
+    fontWeight: "700",
+  },
+  noUpcomingBox: {
+    alignItems: "center",
+    paddingVertical: 20,
+  },
+  noUpcomingText: {
+    color: COLORS.textMuted,
+    fontSize: 13.5,
+    fontWeight: "600",
   },
 });

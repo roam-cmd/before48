@@ -97,7 +97,7 @@ function ItemCardComponent({
   const overdue = isItemOverdue(item);
   const repeatLabel = formatRepeatLabel(item.repeat_frequency, item.repeat_interval);
   const schedule = isKillSwitch ? computeKillSwitchSchedule(item) : null;
-  const struck = (isKillSwitch && item.is_canceled) || (isTask && item.is_completed);
+  const struck = (isKillSwitch && item.is_canceled) || ((isTask || isEvent) && item.is_completed);
 
   const primaryIso = isKillSwitch ? item.charge_date : item.event_start;
   const endIso = isKillSwitch ? null : item.event_end;
@@ -203,6 +203,11 @@ function ItemCardComponent({
                 <Text style={styles.doneChipText}>Done</Text>
               </View>
             ) : null}
+            {isEvent && item.is_completed ? (
+              <View style={styles.doneChip}>
+                <Text style={styles.doneChipText}>Attended</Text>
+              </View>
+            ) : null}
             {deadlineInfo ? (
               <View style={deadlineInfo.urgent ? styles.overdueChip : styles.deadlineChip}>
                 <Text style={deadlineInfo.urgent ? styles.overdueChipText : styles.deadlineChipText}>
@@ -250,10 +255,20 @@ function ItemCardComponent({
       {!compact && !selectionMode ? (
         <View style={styles.actionStrip}>
           {isEvent ? (
-            <Pressable style={styles.icsBtn} onPress={onExportIcs}>
-              <Ionicons name="share-outline" size={14} color={COLORS.white} />
-              <Text style={styles.icsBtnText}>Export .ics</Text>
-            </Pressable>
+            <View style={styles.killFooter}>
+              <Pressable style={styles.icsBtn} onPress={onExportIcs}>
+                <Ionicons name="share-outline" size={14} color={COLORS.white} />
+                <Text style={styles.icsBtnText}>Export .ics</Text>
+              </Pressable>
+              {onToggleCompleted ? (
+                <View style={styles.switchWrap}>
+                  <Text style={styles.footerHint}>
+                    {item.is_completed ? "Attended" : "Happened"}
+                  </Text>
+                  <Switch value={item.is_completed} onValueChange={onToggleCompleted} />
+                </View>
+              ) : null}
+            </View>
           ) : isTask ? (
             <View style={styles.taskFooter}>
               <Text style={styles.footerHint}>

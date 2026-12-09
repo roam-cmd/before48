@@ -623,21 +623,31 @@ export async function dbUpdateItem(
     itemId,
   );
 
-  if (updated.item_type === "task" && updated.is_completed !== current.is_completed) {
+  if (
+    (updated.item_type === "task" || updated.item_type === "event") &&
+    updated.is_completed !== current.is_completed
+  ) {
     const todayYmd = toLocalDateKey(new Date());
+    let completionYmd = todayYmd;
+    if (updated.item_type === "event" && updated.event_start) {
+      const parsedStart = new Date(updated.event_start);
+      if (!Number.isNaN(parsedStart.getTime())) {
+        completionYmd = toLocalDateKey(parsedStart);
+      }
+    }
     if (updated.is_completed) {
       await db.runAsync(
         "INSERT OR IGNORE INTO task_completions (id, item_id, completed_date, completed_at) VALUES (?, ?, ?, ?)",
         Crypto.randomUUID(),
         updated.id,
-        todayYmd,
+        completionYmd,
         updated.updated_at,
       );
     } else {
       await db.runAsync(
         "DELETE FROM task_completions WHERE item_id = ? AND completed_date = ?",
         updated.id,
-        todayYmd,
+        completionYmd,
       );
     }
   }
@@ -961,7 +971,7 @@ export async function dbGetAnalytics(): Promise<AnalyticsResponse> {
   for (const item of itemRows) {
     const isDeleted = Boolean(item.deleted_at);
     if (item.item_type === "event" && item.event_start) {
-      if (!isDeleted) {
+      if (!isDeleted && item.is_completed === 0) {
         const startMs = new Date(item.event_start).getTime();
         if (!Number.isNaN(startMs) && startMs >= nowMs) {
           upcomingEventsCount += 1;

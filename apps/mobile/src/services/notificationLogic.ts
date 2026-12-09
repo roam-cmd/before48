@@ -108,10 +108,12 @@ export type EventReminderScheduleResult =
 
 export function computeEventReminderSchedule(
   item: Pick<ItemResponse, "item_type" | "event_start" | "is_all_day"> &
-    Partial<Pick<ItemResponse, "repeat_frequency" | "repeat_interval" | "repeat_until">>,
+    Partial<
+      Pick<ItemResponse, "is_completed" | "repeat_frequency" | "repeat_interval" | "repeat_until">
+    >,
   now: Date = new Date(),
 ): EventReminderScheduleResult {
-  if (item.item_type !== "event" || !item.event_start) {
+  if (item.item_type !== "event" || !item.event_start || item.is_completed) {
     return { kind: "none" };
   }
 

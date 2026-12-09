@@ -177,6 +177,10 @@ export function isItemOverdue(item: ItemResponse, now: Date = new Date()): boole
     return compareTarget.getTime() < now.getTime();
   }
 
+  if (item.is_completed) {
+    return false;
+  }
+
   const refIso = item.is_all_day
     ? item.event_start
     : (item.event_end ?? item.event_start);
@@ -204,6 +208,9 @@ export function isItemOverdue(item: ItemResponse, now: Date = new Date()): boole
 export function getItemDotColor(item: ItemResponse, now: Date = new Date()): string {
   if (item.item_type === "kill_switch" && item.is_canceled) {
     return CANCELED_DOT_COLOR;
+  }
+  if (item.item_type === "event" && item.is_completed) {
+    return TASK_DONE_COLOR;
   }
   if (isItemOverdue(item, now)) {
     return OVERDUE_DOT_COLOR;

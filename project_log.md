@@ -600,3 +600,22 @@
 ### Verification
 - `cd apps/mobile && npm run typecheck && npm run lint && npm test` — 0 errors, 23/23 Vitest tests passed
 - `cd apps/mobile && npx expo export --platform android` — bundled cleanly (1544 modules)
+
+
+---
+
+## 2026-12-09 — Event "Attended / Happened" Confirmation, Calendar History, and Progress Tracking
+
+### What Changed
+- **Confirm "Attended" Toggle (`ItemCard.tsx`, `ItemDetailScreen.tsx`, `notificationLogic.ts`):**
+  - Added a **Happened / Attended** switch alongside **Export `.ics`** on Event cards (with a green `Attended` chip and muted styling when confirmed) and a **Mark Attended (Happened)** switch in `ItemDetailScreen.tsx`.
+  - Updated `computeEventReminderSchedule` so attended events cancel any pending reminder notification.
+- **Calendar History & Past / Attended Section (`HomeScreen.tsx`, `calendarUtils.ts`):**
+  - Marked attended events as non-overdue with a green dot (`TASK_DONE_COLOR`) on their Calendar date and added `Attended` to the Calendar Events legend.
+  - Split the Events tab into active upcoming events on top and a collapsible **Past / Attended (N)** history section at the bottom, with Undo toast support.
+- **Progress Heatmap & Analytics (`localDb.ts`):**
+  - Logged attended events to `task_completions` on the event's local date so confirmed events appear in the 12-week Progress heatmap and Day Breakdown history, and excluded attended events from the Upcoming count.
+
+### Verification
+- `cd apps/mobile && npm run typecheck && npm run lint && npm test` — 0 errors, 23/23 Vitest tests passed
+- `cd apps/mobile && npx expo export --platform android` — bundled cleanly (1544 modules)
