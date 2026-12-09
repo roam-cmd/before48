@@ -598,6 +598,33 @@ export function ItemDetailScreen({ route, navigation }: Props): React.JSX.Elemen
     }
   };
 
+  const oneTimeParentCeiling = useMemo(() => {
+    if (itemType !== "task" || !linkedTaskId) {
+      return null;
+    }
+    const parent = availableTasks.find((t) => t.id === linkedTaskId);
+    if (!parent || parent.repeat_frequency !== "none") {
+      return null;
+    }
+    const ceilingIso = parent.deadline_at ?? parent.event_start;
+    if (!ceilingIso) {
+      return null;
+    }
+    const parsed = new Date(ceilingIso);
+    if (Number.isNaN(parsed.getTime())) {
+      return null;
+    }
+    const isDateOnly = !parent.deadline_at && parent.is_all_day;
+    const maxDate = isDateOnly
+      ? new Date(parsed.getFullYear(), parsed.getMonth(), parsed.getDate(), 23, 59, 59, 999)
+      : parsed;
+    return {
+      maxDate,
+      isDateOnly,
+      parentTitle: parent.title,
+    };
+  }, [availableTasks, itemType, linkedTaskId]);
+
   const handleSave = () => {
     const trimmedTitle = title.trim();
     if (!trimmedTitle) {
@@ -625,6 +652,46 @@ export function ItemDetailScreen({ route, navigation }: Props): React.JSX.Elemen
         onConfirm: () => setDialog(null),
       });
       return;
+    }
+    if (itemType === "task" && oneTimeParentCeiling) {
+      const capMs = oneTimeParentCeiling.maxDate.getTime();
+      const capLabel = formatCardDateTime(
+        oneTimeParentCeiling.maxDate.toISOString(),
+        oneTimeParentCeiling.isDateOnly,
+      );
+      if (eventStart.getTime() > capMs) {
+        setDialog({
+          title: "Date Exceeds Parent Task",
+          message: `Sub-tasks under "${oneTimeParentCeiling.parentTitle}" must be scheduled on or before ${capLabel}.`,
+          tone: "warning",
+          confirmLabel: "OK",
+          cancelLabel: null,
+          onConfirm: () => setDialog(null),
+        });
+        return;
+      }
+      if (taskTimingMode === "time_block" && eventEnd && eventEnd.getTime() > capMs) {
+        setDialog({
+          title: "End Time Exceeds Parent Task",
+          message: `Sub-task end time cannot surpass "${oneTimeParentCeiling.parentTitle}" (${capLabel}).`,
+          tone: "warning",
+          confirmLabel: "OK",
+          cancelLabel: null,
+          onConfirm: () => setDialog(null),
+        });
+        return;
+      }
+      if (repeatFrequency === "none" && deadlineAt && deadlineAt.getTime() > capMs) {
+        setDialog({
+          title: "Deadline Exceeds Parent Task",
+          message: `Sub-task deadline cannot surpass "${oneTimeParentCeiling.parentTitle}" (${capLabel}).`,
+          tone: "warning",
+          confirmLabel: "OK",
+          cancelLabel: null,
+          onConfirm: () => setDialog(null),
+        });
+        return;
+      }
     }
     const trimmedUrl = cancelUrl.trim();
     if (itemType === "kill_switch" && trimmedUrl && !isValidHttpUrl(trimmedUrl)) {
@@ -1209,6 +1276,39 @@ export function ItemDetailScreen({ route, navigation }: Props): React.JSX.Elemen
                         onPress={() => {
                           setLinkedTaskId(t.id);
                           setLinkedEventId(null);
+                          if (t.repeat_frequency === "none") {
+                            const capIso = t.deadline_at ?? t.event_start;
+                            if (capIso) {
+                              const parsedCap = new Date(capIso);
+                              if (!Number.isNaN(parsedCap.getTime())) {
+                                const capDate =
+                                  !t.deadline_at && t.is_all_day
+                                    ? new Date(
+                                        parsedCap.getFullYear(),
+                                        parsedCap.getMonth(),
+                                        parsedCap.getDate(),
+                                        23,
+                                        59,
+                                        59,
+                                        999,
+                                      )
+                                    : parsedCap;
+                                if (eventStart.getTime() > capDate.getTime()) {
+                                  const clampedStart = new Date(parsedCap.getTime());
+                                  if (!t.deadline_at && t.is_all_day) {
+                                    clampedStart.setHours(9, 0, 0, 0);
+                                  }
+                                  setEventStart(clampedStart);
+                                }
+                                if (eventEnd && eventEnd.getTime() > capDate.getTime()) {
+                                  setEventEnd(null);
+                                }
+                                if (deadlineAt && deadlineAt.getTime() > capDate.getTime()) {
+                                  setDeadlineAt(capDate);
+                                }
+                              }
+                            }
+                          }
                         }}
                       >
                         <Text
@@ -1223,6 +1323,17 @@ export function ItemDetailScreen({ route, navigation }: Props): React.JSX.Elemen
                     );
                   })}
                 </ScrollView>
+                {oneTimeParentCeiling ? (
+                  <Text style={styles.timingHint}>
+                    Sub-task date is capped to parent task ({oneTimeParentCeiling.parentTitle}): on
+                    or before{" "}
+                    {formatCardDateTime(
+                      oneTimeParentCeiling.maxDate.toISOString(),
+                      oneTimeParentCeiling.isDateOnly,
+                    )}
+                    .
+                  </Text>
+                ) : null}
               </>
             ) : null}
           </>
@@ -1442,6 +1553,14 @@ export function ItemDetailScreen({ route, navigation }: Props): React.JSX.Elemen
           }
           mode={activePicker.mode}
           is24Hour={false}
+          maximumDate={
+            oneTimeParentCeiling &&
+            (activePicker.target === "event_start" ||
+              activePicker.target === "event_end" ||
+              activePicker.target === "deadline_at")
+              ? oneTimeParentCeiling.maxDate
+              : undefined
+          }
           onChange={handlePickerChange}
         />
       ) : null}
@@ -1784,5 +1903,11 @@ const styles = StyleSheet.create({
     color: "#FCA5A5",
     fontSize: 14,
     fontWeight: "700",
+  },
+  timingHint: {
+    color: "#93B1A6",
+    fontSize: 12,
+    lineHeight: 17,
+    marginTop: 6,
   },
 });

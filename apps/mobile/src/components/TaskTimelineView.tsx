@@ -1,5 +1,5 @@
 import { Ionicons } from "@expo/vector-icons";
-import React, { useMemo } from "react";
+import React, { useMemo, useState } from "react";
 import { Pressable, StyleSheet, Text, View } from "react-native";
 
 import { COLORS } from "../theme/colors";
@@ -61,12 +61,16 @@ function TaskTimelineViewComponent({
   onStartTimer,
   onClearDone,
 }: TaskTimelineViewProps): React.JSX.Element {
+  const [showOneTimeDone, setShowOneTimeDone] = useState<boolean>(false);
+
   const {
     missedTasks,
     linkedGroups,
     activeSections,
-    doneTasks,
-    allDoneTasks,
+    recurringDoneTasks,
+    recurringDoneCount,
+    oneTimeDoneTasks,
+    allOneTimeDoneTasks,
     activeChildrenByTaskId,
     doneChildrenByTaskId,
   } = useMemo(() => {
@@ -122,14 +126,17 @@ function TaskTimelineViewComponent({
     const weekly: ItemResponse[] = [];
     const monthlyYearly: ItemResponse[] = [];
     const oneTime: ItemResponse[] = [];
-    const doneRoots: ItemResponse[] = [];
-    const allDone: ItemResponse[] = [];
+    const recurringDoneRoots: ItemResponse[] = [];
+    const oneTimeDoneRoots: ItemResponse[] = [];
 
     for (const task of tasks) {
       if (task.is_completed) {
-        allDone.push(task);
         if (!nestedDoneChildIds.has(task.id)) {
-          doneRoots.push(task);
+          if (task.repeat_frequency === "none") {
+            oneTimeDoneRoots.push(task);
+          } else {
+            recurringDoneRoots.push(task);
+          }
         }
         continue;
       }
@@ -184,12 +191,35 @@ function TaskTimelineViewComponent({
       sections.push({ key: "one_time", label: "One-Time", items: oneTime });
     }
 
+    const collectDoneTree = (roots: ItemResponse[]): ItemResponse[] => {
+      const collected: ItemResponse[] = [];
+      const walk = (node: ItemResponse, depth: number) => {
+        collected.push(node);
+        if (depth >= 2) {
+          return;
+        }
+        const kids = doneChildMap.get(node.id) ?? [];
+        for (const child of kids) {
+          walk(child, depth + 1);
+        }
+      };
+      for (const root of roots) {
+        walk(root, 0);
+      }
+      return collected;
+    };
+
+    const allRecurringDone = collectDoneTree(recurringDoneRoots);
+    const allOneTimeDone = collectDoneTree(oneTimeDoneRoots);
+
     return {
       missedTasks: missed,
       linkedGroups: Array.from(grouped.values()),
       activeSections: sections,
-      doneTasks: doneRoots,
-      allDoneTasks: allDone,
+      recurringDoneTasks: recurringDoneRoots,
+      recurringDoneCount: allRecurringDone.length,
+      oneTimeDoneTasks: oneTimeDoneRoots,
+      allOneTimeDoneTasks: allOneTimeDone,
       activeChildrenByTaskId: activeChildMap,
       doneChildrenByTaskId: doneChildMap,
     };
@@ -400,30 +430,60 @@ function TaskTimelineViewComponent({
         </View>
       ))}
 
-      {doneTasks.length > 0 ? (
+      {recurringDoneTasks.length > 0 ? (
         <View style={[styles.sectionBlock, styles.doneSection]}>
           <View style={styles.sectionHeaderRow}>
             <View style={styles.doneTitleWrap}>
               <Ionicons name="checkmark-circle" size={14} color={COLORS.doneGreen} />
               <Text style={[styles.sectionHeading, styles.doneHeading]}>
-                Done ({allDoneTasks.length})
+                Done · Today ({recurringDoneCount})
               </Text>
             </View>
-            {!selectionMode && onClearDone ? (
-              <Pressable
-                style={styles.clearDoneBtn}
-                onPress={() => onClearDone(allDoneTasks)}
-              >
-                <Ionicons name="trash-outline" size={12} color="#FDA4AF" />
-                <Text style={styles.clearDoneText}>Clear Done</Text>
-              </Pressable>
-            ) : (
-              <Text style={styles.doneHintText}>Swipe right to undo →</Text>
-            )}
+            <Text style={styles.doneHintText}>Resets next cycle</Text>
           </View>
-          {doneTasks.map((task, idx) =>
-            renderNodeRow(task, idx === 0, idx === doneTasks.length - 1, false),
+          {recurringDoneTasks.map((task, idx) =>
+            renderNodeRow(task, idx === 0, idx === recurringDoneTasks.length - 1, false),
           )}
+        </View>
+      ) : null}
+
+      {oneTimeDoneTasks.length > 0 ? (
+        <View style={[styles.sectionBlock, styles.doneSection]}>
+          <Pressable
+            style={styles.oneTimeDoneHeader}
+            onPress={() => setShowOneTimeDone((prev) => !prev)}
+          >
+            <View style={styles.doneTitleWrap}>
+              <Ionicons name="checkmark-done-circle" size={15} color={COLORS.accent} />
+              <Text style={[styles.sectionHeading, styles.oneTimeDoneHeading]}>
+                One-Time Done ({allOneTimeDoneTasks.length})
+              </Text>
+            </View>
+            <View style={styles.oneTimeDoneRight}>
+              {showOneTimeDone && !selectionMode && onClearDone ? (
+                <Pressable
+                  style={styles.clearDoneBtn}
+                  onPress={(e) => {
+                    e.stopPropagation();
+                    onClearDone(allOneTimeDoneTasks);
+                  }}
+                >
+                  <Ionicons name="trash-outline" size={12} color="#FDA4AF" />
+                  <Text style={styles.clearDoneText}>Clear</Text>
+                </Pressable>
+              ) : null}
+              <Ionicons
+                name={showOneTimeDone ? "chevron-up" : "chevron-down"}
+                size={16}
+                color={COLORS.accent}
+              />
+            </View>
+          </Pressable>
+          {showOneTimeDone
+            ? oneTimeDoneTasks.map((task, idx) =>
+                renderNodeRow(task, idx === 0, idx === oneTimeDoneTasks.length - 1, false),
+              )
+            : null}
         </View>
       ) : null}
     </View>
@@ -679,5 +739,25 @@ const styles = StyleSheet.create({
   eventChildrenWrap: {
     marginLeft: 15,
     marginTop: -2,
+  },
+  oneTimeDoneHeader: {
+    flexDirection: "row",
+    alignItems: "center",
+    justifyContent: "space-between",
+    backgroundColor: COLORS.surface,
+    borderWidth: 1,
+    borderColor: COLORS.border,
+    borderRadius: 14,
+    paddingHorizontal: 12,
+    paddingVertical: 10,
+    marginBottom: 8,
+  },
+  oneTimeDoneHeading: {
+    color: COLORS.accent,
+  },
+  oneTimeDoneRight: {
+    flexDirection: "row",
+    alignItems: "center",
+    gap: 8,
   },
 });

@@ -619,3 +619,25 @@
 ### Verification
 - `cd apps/mobile && npm run typecheck && npm run lint && npm test` — 0 errors, 23/23 Vitest tests passed
 - `cd apps/mobile && npx expo export --platform android` — bundled cleanly (1544 modules)
+
+
+---
+
+## 2026-12-09 — Fix Sync Overwrite Race, Day-0 Recurring Missed Bug, Heatmap Mismatch, One-Time Done Section, and Sub-Task Date Cap
+
+### What Changed
+- **Sync Overwrite Race Fix (`apps/mobile/src/services/localDb.ts`, `syncService.ts`):**
+  - Updated `dbApplySyncSnapshot` to compare `local.updated_at > remote.updated_at` before replacing local rows so stale in-flight sync snapshots can never revert a fresh local swipe/edit back to undone, and only clear `deleted_items` IDs acknowledged by that sync.
+  - Added queued `pendingBackgroundSync` follow-up in `triggerBackgroundCloudSync` so mutations made while a sync is in-flight automatically push right after it finishes.
+- **Weekly / Monthly / Yearly Day-0 Missed Fix (`apps/mobile/src/services/localDb.ts`):**
+  - Required a full cycle to pass (`delta >= 7 * interval`, `monthDiff >= interval`, `yearDiff >= interval`) with 0 completions in that cycle before marking a recurring task as Missed (never Day 0).
+- **Heatmap vs. Actual Done Sync (`apps/mobile/src/services/localDb.ts`):**
+  - Logged `task_completions` when creating already-completed tasks/events, cleared completion rows when un-completing one-time tasks, and ignored orphan completion rows in `countsByDate` so Heatmap counts match `day_details.done` 1:1.
+- **Separate `Done · Today` vs. Collapsible `One-Time Done` (`apps/mobile/src/components/TaskTimelineView.tsx`):**
+  - Kept completed recurring tasks in **`Done · Today`** (resets next cycle, no destructive Clear Done button) and added a collapsible **`One-Time Done (N)`** section below it with an optional Clear button that only clears one-time completed tasks.
+- **Sub-Task Date Ceiling Under One-Time Parent Tasks (`apps/mobile/src/screens/ItemDetailScreen.tsx`):**
+  - Computed `oneTimeParentCeiling` (parent's Deadline if set, else Scheduled Date), auto-clamped sub-task dates on parent selection, set `DateTimePicker` `maximumDate`, added an inline cap hint, and enforced validation on Save.
+
+### Verification
+- `cd apps/mobile && npm run typecheck && npm run lint && npm test` — 0 errors, 23/23 Vitest tests passed
+- `cd apps/mobile && npx expo export --platform android` — bundled cleanly (1544 modules)

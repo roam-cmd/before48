@@ -452,13 +452,20 @@ export async function dbCreateItem(
   const db = await getDb();
   const item = buildNewRow(payload, providerUsed);
   await insertItemRow(db, item);
-  if (item.item_type === "task" && item.is_completed) {
+  if ((item.item_type === "task" || item.item_type === "event") && item.is_completed) {
     const todayYmd = toLocalDateKey(new Date());
+    let completionYmd = todayYmd;
+    if (item.item_type === "event" && item.event_start) {
+      const parsedStart = new Date(item.event_start);
+      if (!Number.isNaN(parsedStart.getTime())) {
+        completionYmd = toLocalDateKey(parsedStart);
+      }
+    }
     await db.runAsync(
       "INSERT OR IGNORE INTO task_completions (id, item_id, completed_date, completed_at) VALUES (?, ?, ?, ?)",
       Crypto.randomUUID(),
       item.id,
-      todayYmd,
+      completionYmd,
       item.created_at,
     );
   }
@@ -644,11 +651,15 @@ export async function dbUpdateItem(
         updated.updated_at,
       );
     } else {
-      await db.runAsync(
-        "DELETE FROM task_completions WHERE item_id = ? AND completed_date = ?",
-        updated.id,
-        completionYmd,
-      );
+      if (updated.item_type === "task" && updated.repeat_frequency === "none") {
+        await db.runAsync("DELETE FROM task_completions WHERE item_id = ?", updated.id);
+      } else {
+        await db.runAsync(
+          "DELETE FROM task_completions WHERE item_id = ? AND completed_date = ?",
+          updated.id,
+          completionYmd,
+        );
+      }
     }
   }
 
@@ -791,6 +802,7 @@ export async function dbApplySyncSnapshot(
   remoteItems: ItemResponse[],
   deletedItemIds: string[],
   remoteCompletions: SyncCompletionSnapshot[],
+  acknowledgedDeletedIds?: string[],
 ): Promise<void> {
   const db = await getDb();
   const nowIso = new Date().toISOString();
@@ -802,9 +814,31 @@ export async function dbApplySyncSnapshot(
         delId,
       );
     }
-    await db.runAsync("DELETE FROM deleted_items");
+    if (acknowledgedDeletedIds) {
+      for (const ackId of acknowledgedDeletedIds) {
+        await db.runAsync("DELETE FROM deleted_items WHERE id = ?", ackId);
+      }
+    } else {
+      await db.runAsync("DELETE FROM deleted_items");
+    }
+
+    const localMetaRows = await db.getAllAsync<{ id: string; updated_at: string }>(
+      "SELECT id, updated_at FROM captured_items",
+    );
+    const localUpdatedMsById = new Map<string, number>();
+    for (const row of localMetaRows) {
+      const ms = Date.parse(row.updated_at);
+      if (!Number.isNaN(ms)) {
+        localUpdatedMsById.set(row.id, ms);
+      }
+    }
 
     for (const item of remoteItems) {
+      const localMs = localUpdatedMsById.get(item.id);
+      const remoteMs = Date.parse(item.updated_at);
+      if (localMs !== undefined && !Number.isNaN(remoteMs) && localMs > remoteMs) {
+        continue;
+      }
       await db.runAsync(
         `INSERT OR REPLACE INTO captured_items (
           id, item_type, title, timezone, provider_used, is_all_day,
@@ -898,10 +932,16 @@ export async function dbGetAnalytics(): Promise<AnalyticsResponse> {
     db.getAllAsync<CompletionRow>("SELECT item_id, completed_date FROM task_completions"),
   ]);
 
+  const validItemIds = new Set<string>(itemRows.map((row) => row.id));
   const countsByDate = new Map<string, number>();
   const completionKeySet = new Set<string>();
   const completionDatesByItem = new Map<string, Set<string>>();
+  let totalValidCompletions = 0;
   for (const row of compRows) {
+    if (!validItemIds.has(row.item_id)) {
+      continue;
+    }
+    totalValidCompletions += 1;
     countsByDate.set(row.completed_date, (countsByDate.get(row.completed_date) ?? 0) + 1);
     completionKeySet.add(`${row.item_id}|${row.completed_date}`);
     let set = completionDatesByItem.get(row.item_id);
@@ -1063,10 +1103,10 @@ export async function dbGetAnalytics(): Promise<AnalyticsResponse> {
         wasDue = diffCalendarDays(d, trackStart) % interval === 0;
       } else if (freq === "weekly") {
         const delta = diffCalendarDays(d, trackStart);
-        if (delta % (7 * interval) === 0) {
+        if (delta >= 7 * interval && delta % (7 * interval) === 0) {
           let doneInWeek = false;
           if (itemComps) {
-            for (let b = 0; b < 7; b += 1) {
+            for (let b = 0; b < 7 * interval; b += 1) {
               const p = new Date(d);
               p.setDate(d.getDate() - b);
               if (itemComps.has(toLocalDateKey(p))) {
@@ -1081,13 +1121,51 @@ export async function dbGetAnalytics(): Promise<AnalyticsResponse> {
         const monthDiff =
           (d.getFullYear() - trackStart.getFullYear()) * 12 +
           (d.getMonth() - trackStart.getMonth());
-        wasDue = monthDiff % interval === 0 && d.getDate() === trackStart.getDate();
+        if (monthDiff >= interval && monthDiff % interval === 0 && d.getDate() === trackStart.getDate()) {
+          let doneInMonth = false;
+          if (itemComps) {
+            const cycleStart = new Date(d);
+            cycleStart.setMonth(cycleStart.getMonth() - interval);
+            for (const compYmd of itemComps) {
+              const compDate = parseYmd(compYmd);
+              if (
+                compDate &&
+                compDate.getTime() >= cycleStart.getTime() &&
+                compDate.getTime() <= d.getTime()
+              ) {
+                doneInMonth = true;
+                break;
+              }
+            }
+          }
+          wasDue = !doneInMonth;
+        }
       } else if (freq === "yearly") {
         const yearDiff = d.getFullYear() - trackStart.getFullYear();
-        wasDue =
+        if (
+          yearDiff >= interval &&
           yearDiff % interval === 0 &&
           d.getMonth() === trackStart.getMonth() &&
-          d.getDate() === trackStart.getDate();
+          d.getDate() === trackStart.getDate()
+        ) {
+          let doneInYear = false;
+          if (itemComps) {
+            const cycleStart = new Date(d);
+            cycleStart.setFullYear(cycleStart.getFullYear() - interval);
+            for (const compYmd of itemComps) {
+              const compDate = parseYmd(compYmd);
+              if (
+                compDate &&
+                compDate.getTime() >= cycleStart.getTime() &&
+                compDate.getTime() <= d.getTime()
+              ) {
+                doneInYear = true;
+                break;
+              }
+            }
+          }
+          wasDue = !doneInYear;
+        }
       }
 
       if (wasDue) {
@@ -1137,7 +1215,7 @@ export async function dbGetAnalytics(): Promise<AnalyticsResponse> {
 
   return {
     done_today: doneToday,
-    total_tasks_completed: compRows.length,
+    total_tasks_completed: totalValidCompletions,
     current_streak_days: streak,
     upcoming_events_count: upcomingEventsCount,
     active_kill_switches_count: activeKillSwitchesCount,

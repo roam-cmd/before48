@@ -212,7 +212,12 @@ async function runSyncCloudInternal(): Promise<{
     }
   }
 
-  await dbApplySyncSnapshot(remoteItems, deletedIds, remoteCompletions);
+  await dbApplySyncSnapshot(
+    remoteItems,
+    deletedIds,
+    remoteCompletions,
+    snapshot.deleted_item_ids,
+  );
   await updateCloudLastSyncedAt(syncBody.server_time);
   return {
     synced: true,
@@ -238,12 +243,30 @@ export async function syncCloudNow(): Promise<{
   return job;
 }
 
+let pendingBackgroundSync = false;
+let pendingBackgroundCallback: (() => void) | undefined;
+
 export function triggerBackgroundCloudSync(onSynced?: () => void): void {
+  if (inFlightSync) {
+    pendingBackgroundSync = true;
+    if (onSynced) {
+      pendingBackgroundCallback = onSynced;
+    }
+    return;
+  }
   void syncCloudNow()
     .then((res) => {
       if (res.synced && onSynced) {
         onSynced();
       }
     })
-    .catch(() => undefined);
+    .catch(() => undefined)
+    .finally(() => {
+      if (pendingBackgroundSync) {
+        const nextCb = pendingBackgroundCallback;
+        pendingBackgroundSync = false;
+        pendingBackgroundCallback = undefined;
+        triggerBackgroundCloudSync(nextCb);
+      }
+    });
 }
