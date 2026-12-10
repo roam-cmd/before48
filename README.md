@@ -10,9 +10,9 @@
 
 <p align="center">
   <a href="https://github.com/roam-cmd/before48/releases/latest">
-    <img src="https://img.shields.io/badge/Download-Android%20APK-5C8374?style=for-the-badge&logo=android&logoColor=white" alt="Download Latest Android APK" /></a>
+    <img src="https://img.shields.io/badge/Download-Android%20APK-412D15?style=for-the-badge&logo=android&logoColor=E1DCC9" alt="Download Latest Android APK" /></a>
   <a href="LICENSE">
-    <img src="https://img.shields.io/badge/License-MIT-183D3D?style=for-the-badge" alt="MIT License" /></a>
+    <img src="https://img.shields.io/badge/License-MIT-1F150C?style=for-the-badge" alt="MIT License" /></a>
 </p>
 
 > [!WARNING]

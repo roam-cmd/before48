@@ -665,3 +665,12 @@
 ### Verification
 - `cd apps/mobile && npm run typecheck && npm run lint && npm test` — 0 errors, 23/23 Vitest tests passed
 - `cd apps/mobile && npx expo export --platform android` — bundled cleanly (1544 modules)
+
+
+---
+
+## 2026-12-10 — Recolor App Logo Assets & README Badges to Espresso Palette
+
+### What Changed
+- Recolored `icon.png`, `android-icon-foreground.png`, `android-icon-background.png`, `splash-icon.png`, and `favicon.png` under `apps/mobile/assets/` to the Black (`#000000`) / Espresso (`#1F150C`) / Umber (`#412D15`) / Parchment (`#E1DCC9`) palette while preserving crisp edges and alpha transparency.
+- Updated `apps/mobile/app.json` `adaptiveIcon.backgroundColor` to `#000000` and updated the Shields.io badge colors in `README.md` (`412D15` / `1F150C` with `E1DCC9` Android logo) to match the recolored `icon.png`.
