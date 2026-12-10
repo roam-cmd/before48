@@ -317,7 +317,7 @@ export function FocusTimerModal({
 const styles = StyleSheet.create({
   backdrop: {
     flex: 1,
-    backgroundColor: "rgba(4, 13, 18, 0.86)",
+    backgroundColor: "rgba(0, 0, 0, 0.86)",
     justifyContent: "center",
     alignItems: "center",
     paddingHorizontal: 20,

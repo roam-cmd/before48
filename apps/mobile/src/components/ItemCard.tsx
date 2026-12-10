@@ -472,7 +472,7 @@ const styles = StyleSheet.create({
     marginTop: 10,
     paddingTop: 8,
     borderTopWidth: 1,
-    borderTopColor: "#224B4B",
+    borderTopColor: "#3A2817",
   },
   icsBtn: {
     flexDirection: "row",

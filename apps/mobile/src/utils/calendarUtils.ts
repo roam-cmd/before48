@@ -288,7 +288,7 @@ export function buildMarkedDates(
   marks[selectedDateKey] = {
     ...(marks[selectedDateKey] ?? {}),
     selected: true,
-    selectedColor: "#5C8374",
+    selectedColor: "#412D15",
   };
 
   return marks;

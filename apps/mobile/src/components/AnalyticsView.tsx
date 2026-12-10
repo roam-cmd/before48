@@ -20,11 +20,11 @@ interface AnalyticsViewProps {
 }
 
 const HEATMAP_COLORS = [
-  "#0B1F22", // level 0
-  "#183D3D", // level 1
-  "#2F6157", // level 2
-  "#5C8374", // level 3
-  "#93B1A6", // level 4
+  "#120B06", // level 0
+  "#2A1C0E", // level 1
+  "#412D15", // level 2
+  "#8B6E47", // level 3
+  "#E1DCC9", // level 4
 ] as const;
 
 const MISSED_COLORS = [
@@ -346,7 +346,7 @@ function AnalyticsViewComponent({
                   x2={barChartW}
                   y1={y}
                   y2={y}
-                  stroke="#245252"
+                  stroke="#3A2817"
                   strokeDasharray="3 3"
                   strokeWidth={1}
                 />
@@ -382,7 +382,7 @@ function AnalyticsViewComponent({
                     ry={4}
                     fill={
                       bar.completed === 0
-                        ? "#0B1F22"
+                        ? "#120B06"
                         : isToday
                           ? COLORS.accent
                           : COLORS.primary
@@ -395,7 +395,7 @@ function AnalyticsViewComponent({
                     height={missedH}
                     rx={4}
                     ry={4}
-                    fill={bar.missed > 0 ? COLORS.killSwitchRed : "#10282C"}
+                    fill={bar.missed > 0 ? COLORS.killSwitchRed : "#1A1109"}
                   />
                   {bar.completed > 0 ? (
                     <SvgText
@@ -734,7 +734,7 @@ const styles = StyleSheet.create({
   },
   modalBackdrop: {
     flex: 1,
-    backgroundColor: "rgba(4, 13, 18, 0.82)",
+    backgroundColor: "rgba(0, 0, 0, 0.82)",
     justifyContent: "center",
     paddingHorizontal: 20,
   },

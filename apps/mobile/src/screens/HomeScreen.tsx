@@ -1025,7 +1025,7 @@ export function HomeScreen({ navigation }: Props): React.JSX.Element {
               theme={{
                 calendarBackground: COLORS.surface,
                 dayTextColor: COLORS.textPrimary,
-                textDisabledColor: "#466B6B",
+                textDisabledColor: "#5C4B3B",
                 textSectionTitleColor: COLORS.accent,
                 todayTextColor: COLORS.accent,
                 selectedDayBackgroundColor: COLORS.primary,
@@ -1102,7 +1102,7 @@ export function HomeScreen({ navigation }: Props): React.JSX.Element {
               theme={{
                 calendarBackground: COLORS.surface,
                 dayTextColor: COLORS.textPrimary,
-                textDisabledColor: "#466B6B",
+                textDisabledColor: "#5C4B3B",
                 textSectionTitleColor: COLORS.accent,
                 todayTextColor: COLORS.accent,
                 arrowColor: COLORS.accent,
@@ -1816,7 +1816,7 @@ const styles = StyleSheet.create({
     color: COLORS.textPrimary,
   },
   taskDayDisabled: {
-    color: "#466B6B",
+    color: "#5C4B3B",
   },
   taskDayNumberSelected: {
     color: COLORS.white,
@@ -1844,7 +1844,7 @@ const styles = StyleSheet.create({
     gap: 12,
     paddingVertical: 8,
     borderTopWidth: 1,
-    borderTopColor: "#245252",
+    borderTopColor: "#3A2817",
     marginTop: 6,
   },
   legendItem: {
@@ -1945,7 +1945,7 @@ const styles = StyleSheet.create({
   },
   sheetBackdrop: {
     flex: 1,
-    backgroundColor: "rgba(4, 13, 18, 0.78)",
+    backgroundColor: "rgba(0, 0, 0, 0.78)",
     justifyContent: "flex-end",
   },
   sheetCard: {
@@ -2041,7 +2041,7 @@ const styles = StyleSheet.create({
     right: 0,
     bottom: 0,
     left: 0,
-    backgroundColor: "rgba(4, 13, 18, 0.72)",
+    backgroundColor: "rgba(0, 0, 0, 0.72)",
     justifyContent: "center",
     alignItems: "center",
     padding: 24,

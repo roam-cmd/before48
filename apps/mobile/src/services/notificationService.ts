@@ -46,14 +46,14 @@ export async function ensureNotificationChannel(): Promise<void> {
       await Notifications.setNotificationChannelAsync(DAILY_TASK_CHANNEL_ID, {
         name: "Daily Task Reset Reminders (6h Before)",
         importance: Notifications.AndroidImportance.DEFAULT,
-        lightColor: "#93B1A6",
+        lightColor: "#E1DCC9",
       });
       await Notifications.setNotificationChannelAsync(FOCUS_TIMER_ONGOING_CHANNEL_ID, {
         name: "Active Focus Timer",
         importance: Notifications.AndroidImportance.LOW,
         sound: null,
         vibrationPattern: [],
-        lightColor: "#93B1A6",
+        lightColor: "#E1DCC9",
       });
     } catch {
       // Expo Go on Android may reject channel creation; local scheduling works in standalone APKs.

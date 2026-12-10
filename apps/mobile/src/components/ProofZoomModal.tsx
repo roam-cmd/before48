@@ -79,7 +79,7 @@ export function ProofZoomModal({
 const styles = StyleSheet.create({
   backdrop: {
     flex: 1,
-    backgroundColor: "#040D12",
+    backgroundColor: "#000000",
   },
   topBar: {
     flexDirection: "row",
@@ -88,11 +88,11 @@ const styles = StyleSheet.create({
     paddingHorizontal: 16,
     paddingVertical: 12,
     borderBottomWidth: 1,
-    borderBottomColor: "#183D3D",
+    borderBottomColor: "#3A2817",
   },
   titleText: {
     flex: 1,
-    color: "#F0F7F4",
+    color: "#F5F2E8",
     fontSize: 15,
     fontWeight: "600",
     marginRight: 12,
@@ -105,10 +105,10 @@ const styles = StyleSheet.create({
     paddingHorizontal: 12,
     paddingVertical: 7,
     borderRadius: 8,
-    backgroundColor: "#183D3D",
+    backgroundColor: "#1F150C",
   },
   topButtonText: {
-    color: "#93B1A6",
+    color: "#E1DCC9",
     fontSize: 13,
     fontWeight: "600",
   },
@@ -116,7 +116,7 @@ const styles = StyleSheet.create({
     paddingHorizontal: 12,
     paddingVertical: 7,
     borderRadius: 8,
-    backgroundColor: "#5C8374",
+    backgroundColor: "#412D15",
   },
   closeButtonText: {
     color: "#FFFFFF",

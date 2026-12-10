@@ -109,7 +109,7 @@ export function UpdatePromptModal({
 const styles = StyleSheet.create({
   backdrop: {
     flex: 1,
-    backgroundColor: "rgba(4, 13, 18, 0.84)",
+    backgroundColor: "rgba(0, 0, 0, 0.84)",
     justifyContent: "center",
     paddingHorizontal: 22,
   },
