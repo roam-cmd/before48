@@ -652,3 +652,16 @@
 
 ### Verification
 - `cd apps/mobile && npm run typecheck && npm run lint && npm test` — 0 errors, 23/23 Vitest tests passed
+
+
+---
+
+## 2026-12-10 — Restyle App Theme to Black / Espresso / Umber / Parchment Palette
+
+### What Changed
+- Updated `apps/mobile/src/theme/colors.ts` to the new 4-color palette: `#000000` (bg), `#1F150C` (surface), `#412D15` (primary), `#E1DCC9` (accent), plus harmonized warm derived tokens (`#120B06`, `#2E2012`, `#3A2817`, `#F5F2E8`, `#9C8F7A`).
+- Replaced all hardcoded legacy dark-teal colors and modal scrims across `HomeScreen.tsx`, `ItemDetailScreen.tsx`, `SettingsScreen.tsx`, `AnalyticsView.tsx` (including a warm 5-step espresso-to-parchment Done heatmap scale), `ProofZoomModal.tsx`, `ExtractionErrorBanner.tsx`, `TutorialOverlay.tsx`, `ConfirmModal.tsx`, `FocusTimerModal.tsx`, `UpdatePromptModal.tsx`, `BatchReviewModal.tsx`, `ItemCard.tsx`, `calendarUtils.ts`, and `notificationService.ts` (verified zero leftover teal hex codes).
+
+### Verification
+- `cd apps/mobile && npm run typecheck && npm run lint && npm test` — 0 errors, 23/23 Vitest tests passed
+- `cd apps/mobile && npx expo export --platform android` — bundled cleanly (1544 modules)

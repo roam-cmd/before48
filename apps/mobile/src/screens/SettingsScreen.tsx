@@ -536,7 +536,7 @@ export function SettingsScreen({ navigation }: Props): React.JSX.Element {
   if (loading) {
     return (
       <SafeAreaView style={styles.centered}>
-        <ActivityIndicator size="large" color="#93B1A6" />
+        <ActivityIndicator size="large" color="#E1DCC9" />
       </SafeAreaView>
     );
   }
@@ -571,7 +571,7 @@ export function SettingsScreen({ navigation }: Props): React.JSX.Element {
           value={geminiKey}
           onChangeText={setGeminiKey}
           placeholder="AIza..."
-          placeholderTextColor="#6F9488"
+          placeholderTextColor="#9C8F7A"
           secureTextEntry={!showKeys}
           autoCapitalize="none"
           autoCorrect={false}
@@ -583,7 +583,7 @@ export function SettingsScreen({ navigation }: Props): React.JSX.Element {
           value={openaiKey}
           onChangeText={setOpenaiKey}
           placeholder="sk-..."
-          placeholderTextColor="#6F9488"
+          placeholderTextColor="#9C8F7A"
           secureTextEntry={!showKeys}
           autoCapitalize="none"
           autoCorrect={false}
@@ -595,7 +595,7 @@ export function SettingsScreen({ navigation }: Props): React.JSX.Element {
           value={openrouterKey}
           onChangeText={setOpenrouterKey}
           placeholder="sk-or-..."
-          placeholderTextColor="#6F9488"
+          placeholderTextColor="#9C8F7A"
           secureTextEntry={!showKeys}
           autoCapitalize="none"
           autoCorrect={false}
@@ -618,9 +618,9 @@ export function SettingsScreen({ navigation }: Props): React.JSX.Element {
           >
             <View style={styles.testBtnInner}>
               {testingKeys ? (
-                <ActivityIndicator size="small" color="#F0F7F4" />
+                <ActivityIndicator size="small" color="#F5F2E8" />
               ) : (
-                <Ionicons name="flask-outline" size={16} color="#F0F7F4" />
+                <Ionicons name="flask-outline" size={16} color="#F5F2E8" />
               )}
               <Text
                 style={styles.secondaryBtnText}
@@ -767,7 +767,7 @@ export function SettingsScreen({ navigation }: Props): React.JSX.Element {
                 value={authEmail}
                 onChangeText={setAuthEmail}
                 placeholder="you@example.com"
-                placeholderTextColor="#6F9488"
+                placeholderTextColor="#9C8F7A"
                 autoCapitalize="none"
                 autoCorrect={false}
                 keyboardType="email-address"
@@ -785,7 +785,7 @@ export function SettingsScreen({ navigation }: Props): React.JSX.Element {
                 value={authPassword}
                 onChangeText={setAuthPassword}
                 placeholder="••••••••"
-                placeholderTextColor="#6F9488"
+                placeholderTextColor="#9C8F7A"
                 secureTextEntry={!showAuthPassword}
                 autoCapitalize="none"
                 autoCorrect={false}
@@ -822,7 +822,7 @@ export function SettingsScreen({ navigation }: Props): React.JSX.Element {
                     value={authConfirmPassword}
                     onChangeText={setAuthConfirmPassword}
                     placeholder="Re-enter password"
-                    placeholderTextColor="#6F9488"
+                    placeholderTextColor="#9C8F7A"
                     secureTextEntry={!showAuthPassword}
                     autoCapitalize="none"
                     autoCorrect={false}
@@ -860,7 +860,7 @@ export function SettingsScreen({ navigation }: Props): React.JSX.Element {
                     value={syncServerUrl}
                     onChangeText={setSyncServerUrl}
                     placeholder="https://before48-api.onrender.com"
-                    placeholderTextColor="#6F9488"
+                    placeholderTextColor="#9C8F7A"
                     autoCapitalize="none"
                     autoCorrect={false}
                     keyboardType="url"
@@ -1027,7 +1027,7 @@ export function SettingsScreen({ navigation }: Props): React.JSX.Element {
 const styles = StyleSheet.create({
   safeArea: {
     flex: 1,
-    backgroundColor: "#040D12",
+    backgroundColor: "#000000",
   },
   flex: {
     flex: 1,
@@ -1036,7 +1036,7 @@ const styles = StyleSheet.create({
     flex: 1,
     justifyContent: "center",
     alignItems: "center",
-    backgroundColor: "#040D12",
+    backgroundColor: "#000000",
   },
   scrollContent: {
     padding: 16,
@@ -1050,38 +1050,38 @@ const styles = StyleSheet.create({
   sectionTitle: {
     fontSize: 16,
     fontWeight: "800",
-    color: "#F0F7F4",
+    color: "#F5F2E8",
     marginTop: 14,
     marginBottom: 4,
   },
   toggleLink: {
-    color: "#93B1A6",
+    color: "#E1DCC9",
     fontSize: 13,
     fontWeight: "700",
     marginTop: 10,
   },
   helperText: {
     fontSize: 12,
-    color: "#93B1A6",
+    color: "#E1DCC9",
     lineHeight: 18,
     marginBottom: 8,
   },
   label: {
     fontSize: 13,
     fontWeight: "700",
-    color: "#93B1A6",
+    color: "#E1DCC9",
     marginTop: 8,
     marginBottom: 4,
   },
   input: {
-    backgroundColor: "#183D3D",
+    backgroundColor: "#1F150C",
     borderWidth: 1,
-    borderColor: "#2A5858",
+    borderColor: "#3A2817",
     borderRadius: 10,
     paddingHorizontal: 12,
     paddingVertical: 10,
     fontSize: 14,
-    color: "#F0F7F4",
+    color: "#F5F2E8",
   },
   rowActions: {
     gap: 10,
@@ -1091,7 +1091,7 @@ const styles = StyleSheet.create({
     flex: 1,
   },
   primaryBtn: {
-    backgroundColor: "#5C8374",
+    backgroundColor: "#412D15",
     minHeight: 46,
     paddingHorizontal: 14,
     paddingVertical: 12,
@@ -1106,9 +1106,9 @@ const styles = StyleSheet.create({
     textAlign: "center",
   },
   secondaryBtn: {
-    backgroundColor: "#183D3D",
+    backgroundColor: "#1F150C",
     borderWidth: 1,
-    borderColor: "#5C8374",
+    borderColor: "#412D15",
     minHeight: 46,
     paddingHorizontal: 14,
     paddingVertical: 12,
@@ -1117,7 +1117,7 @@ const styles = StyleSheet.create({
     justifyContent: "center",
   },
   secondaryBtnText: {
-    color: "#F0F7F4",
+    color: "#F5F2E8",
     fontSize: 14,
     fontWeight: "700",
     textAlign: "center",
@@ -1127,20 +1127,20 @@ const styles = StyleSheet.create({
     opacity: 0.7,
   },
   infoBox: {
-    backgroundColor: "#183D3D",
+    backgroundColor: "#1F150C",
     borderWidth: 1,
-    borderColor: "#2A5858",
+    borderColor: "#3A2817",
     borderRadius: 10,
     padding: 12,
     gap: 8,
   },
   infoText: {
     fontSize: 13,
-    color: "#F0F7F4",
+    color: "#F5F2E8",
     fontWeight: "600",
   },
   enableBtn: {
-    backgroundColor: "#5C8374",
+    backgroundColor: "#412D15",
     minHeight: 42,
     paddingHorizontal: 14,
     paddingVertical: 10,
@@ -1155,10 +1155,10 @@ const styles = StyleSheet.create({
   },
   deviceIdText: {
     fontSize: 12,
-    color: "#93B1A6",
-    backgroundColor: "#183D3D",
+    color: "#E1DCC9",
+    backgroundColor: "#1F150C",
     borderWidth: 1,
-    borderColor: "#2A5858",
+    borderColor: "#3A2817",
     padding: 10,
     borderRadius: 8,
   },
@@ -1175,17 +1175,17 @@ const styles = StyleSheet.create({
     flex: 1,
     paddingVertical: 8,
     borderRadius: 10,
-    backgroundColor: "#0D2326",
+    backgroundColor: "#120B06",
     borderWidth: 1,
-    borderColor: "#2A5858",
+    borderColor: "#3A2817",
     alignItems: "center",
   },
   authModePillActive: {
-    backgroundColor: "#5C8374",
-    borderColor: "#93B1A6",
+    backgroundColor: "#412D15",
+    borderColor: "#E1DCC9",
   },
   authModeText: {
-    color: "#93B1A6",
+    color: "#E1DCC9",
     fontSize: 12,
     fontWeight: "700",
   },
@@ -1198,7 +1198,7 @@ const styles = StyleSheet.create({
     justifyContent: "space-between",
   },
   passwordToggleLink: {
-    color: "#93B1A6",
+    color: "#E1DCC9",
     fontSize: 12,
     fontWeight: "700",
     marginTop: 8,
@@ -1210,21 +1210,21 @@ const styles = StyleSheet.create({
     marginTop: 2,
   },
   pwChip: {
-    backgroundColor: "#0D2326",
+    backgroundColor: "#120B06",
     borderWidth: 1,
-    borderColor: "#2A5858",
+    borderColor: "#3A2817",
     borderRadius: 999,
     paddingHorizontal: 8,
     paddingVertical: 3,
   },
   pwChipOk: {
-    backgroundColor: "#1F4B43",
-    borderColor: "#5C8374",
+    backgroundColor: "#2E2012",
+    borderColor: "#412D15",
   },
   pwChipText: {
     fontSize: 11,
     fontWeight: "600",
-    color: "#7E9E93",
+    color: "#9C8F7A",
   },
   pwChipTextOk: {
     color: "#A7F3D0",
@@ -1246,7 +1246,7 @@ const styles = StyleSheet.create({
   advancedToggleText: {
     fontSize: 12,
     fontWeight: "600",
-    color: "#7E9E93",
+    color: "#9C8F7A",
   },
   testBtnInner: {
     flexDirection: "row",
@@ -1269,8 +1269,8 @@ const styles = StyleSheet.create({
     paddingVertical: 10,
   },
   testResultOk: {
-    backgroundColor: "#0E2E2B",
-    borderColor: "#2F6157",
+    backgroundColor: "#162B1E",
+    borderColor: "#2E6B47",
   },
   testResultFail: {
     backgroundColor: "#2B131C",
@@ -1281,7 +1281,7 @@ const styles = StyleSheet.create({
     gap: 2,
   },
   testResultTitle: {
-    color: "#F0F7F4",
+    color: "#F5F2E8",
     fontSize: 13,
     fontWeight: "700",
   },
@@ -1291,7 +1291,7 @@ const styles = StyleSheet.create({
     fontWeight: "700",
   },
   testResultMsg: {
-    color: "#93B1A6",
+    color: "#E1DCC9",
     fontSize: 11.5,
   },
   deletedActionRow: {
@@ -1307,9 +1307,9 @@ const styles = StyleSheet.create({
     alignItems: "center",
     justifyContent: "space-between",
     gap: 10,
-    backgroundColor: "#0D2326",
+    backgroundColor: "#120B06",
     borderWidth: 1,
-    borderColor: "#2A5858",
+    borderColor: "#3A2817",
     borderRadius: 10,
     paddingHorizontal: 10,
     paddingVertical: 9,
@@ -1328,7 +1328,7 @@ const styles = StyleSheet.create({
     fontSize: 10,
     fontWeight: "800",
     color: "#A7F3D0",
-    backgroundColor: "#183D3D",
+    backgroundColor: "#1F150C",
     borderRadius: 6,
     paddingHorizontal: 6,
     paddingVertical: 2,
@@ -1338,14 +1338,14 @@ const styles = StyleSheet.create({
     flex: 1,
     fontSize: 13,
     fontWeight: "700",
-    color: "#F0F7F4",
+    color: "#F5F2E8",
   },
   deletedItemMeta: {
     fontSize: 11,
-    color: "#93B1A6",
+    color: "#E1DCC9",
   },
   restoreOneBtn: {
-    backgroundColor: "#5C8374",
+    backgroundColor: "#412D15",
     borderRadius: 8,
     paddingHorizontal: 11,
     paddingVertical: 7,

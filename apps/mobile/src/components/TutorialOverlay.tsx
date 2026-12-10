@@ -192,7 +192,7 @@ export function TutorialOverlay({
             y={0}
             width={width}
             height={height}
-            fill="rgba(4, 13, 18, 0.82)"
+            fill="rgba(0, 0, 0, 0.82)"
             mask="url(#dropdate-spotlight-mask)"
           />
 
@@ -375,7 +375,7 @@ const styles = StyleSheet.create({
     marginTop: 4,
     paddingTop: 10,
     borderTopWidth: 1,
-    borderTopColor: "#224B4B",
+    borderTopColor: "#3A2817",
   },
   dotsRow: {
     flexDirection: "row",

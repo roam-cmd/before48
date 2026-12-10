@@ -884,7 +884,7 @@ export function ItemDetailScreen({ route, navigation }: Props): React.JSX.Elemen
   if (loading) {
     return (
       <SafeAreaView style={styles.centered}>
-        <ActivityIndicator size="large" color="#93B1A6" />
+        <ActivityIndicator size="large" color="#E1DCC9" />
       </SafeAreaView>
     );
   }
@@ -968,7 +968,7 @@ export function ItemDetailScreen({ route, navigation }: Props): React.JSX.Elemen
           value={title}
           onChangeText={setTitle}
           placeholder="Title"
-          placeholderTextColor="#6F9488"
+          placeholderTextColor="#9C8F7A"
         />
 
         {itemType !== "task" ? (
@@ -1037,7 +1037,7 @@ export function ItemDetailScreen({ route, navigation }: Props): React.JSX.Elemen
               value={venue}
               onChangeText={setVenue}
               placeholder="Optional venue or address"
-              placeholderTextColor="#6F9488"
+              placeholderTextColor="#9C8F7A"
             />
 
             <View style={styles.switchRow}>
@@ -1165,7 +1165,7 @@ export function ItemDetailScreen({ route, navigation }: Props): React.JSX.Elemen
                       }
                     }}
                     placeholder="min"
-                    placeholderTextColor="#6F9488"
+                    placeholderTextColor="#9C8F7A"
                     keyboardType="number-pad"
                     maxLength={4}
                   />
@@ -1368,7 +1368,7 @@ export function ItemDetailScreen({ route, navigation }: Props): React.JSX.Elemen
               value={cancelUrl}
               onChangeText={setCancelUrl}
               placeholder="https://example.com/account/cancel"
-              placeholderTextColor="#6F9488"
+              placeholderTextColor="#9C8F7A"
               autoCapitalize="none"
               keyboardType="url"
             />
@@ -1408,7 +1408,7 @@ export function ItemDetailScreen({ route, navigation }: Props): React.JSX.Elemen
                   }
                 }}
                 placeholder="e.g. 5"
-                placeholderTextColor="#6F9488"
+                placeholderTextColor="#9C8F7A"
                 keyboardType="number-pad"
                 maxLength={2}
               />
@@ -1500,7 +1500,7 @@ export function ItemDetailScreen({ route, navigation }: Props): React.JSX.Elemen
             setTimeout(() => scrollViewRef.current?.scrollToEnd({ animated: true }), 140);
           }}
           placeholder="Optional notes"
-          placeholderTextColor="#6F9488"
+          placeholderTextColor="#9C8F7A"
           multiline
         />
 
@@ -1618,7 +1618,7 @@ export function ItemDetailScreen({ route, navigation }: Props): React.JSX.Elemen
 const styles = StyleSheet.create({
   safeArea: {
     flex: 1,
-    backgroundColor: "#040D12",
+    backgroundColor: "#000000",
   },
   flex: {
     flex: 1,
@@ -1627,7 +1627,7 @@ const styles = StyleSheet.create({
     flex: 1,
     justifyContent: "center",
     alignItems: "center",
-    backgroundColor: "#040D12",
+    backgroundColor: "#000000",
   },
   scrollContent: {
     padding: 16,
@@ -1637,9 +1637,9 @@ const styles = StyleSheet.create({
     height: 150,
     borderRadius: 14,
     overflow: "hidden",
-    backgroundColor: "#183D3D",
+    backgroundColor: "#1F150C",
     borderWidth: 1,
-    borderColor: "#2A5858",
+    borderColor: "#3A2817",
     marginBottom: 16,
   },
   proofImage: {
@@ -1649,14 +1649,14 @@ const styles = StyleSheet.create({
   },
   proofPlaceholder: {
     flex: 1,
-    backgroundColor: "#0B1F22",
+    backgroundColor: "#120B06",
   },
   proofOverlay: {
     position: "absolute",
     bottom: 0,
     left: 0,
     right: 0,
-    backgroundColor: "rgba(4, 13, 18, 0.78)",
+    backgroundColor: "rgba(0, 0, 0, 0.78)",
     paddingHorizontal: 12,
     paddingVertical: 8,
     flexDirection: "row",
@@ -1664,19 +1664,19 @@ const styles = StyleSheet.create({
     alignItems: "center",
   },
   proofOverlayText: {
-    color: "#F0F7F4",
+    color: "#F5F2E8",
     fontSize: 12,
     fontWeight: "600",
   },
   providerTag: {
-    color: "#93B1A6",
+    color: "#E1DCC9",
     fontSize: 11,
     fontWeight: "600",
   },
   label: {
     fontSize: 13,
     fontWeight: "700",
-    color: "#93B1A6",
+    color: "#E1DCC9",
     marginBottom: 6,
     marginTop: 10,
   },
@@ -1689,14 +1689,14 @@ const styles = StyleSheet.create({
     flex: 1,
     paddingVertical: 10,
     borderRadius: 10,
-    backgroundColor: "#183D3D",
+    backgroundColor: "#1F150C",
     borderWidth: 1,
-    borderColor: "#2A5858",
+    borderColor: "#3A2817",
     alignItems: "center",
   },
   typeBtnEventActive: {
-    backgroundColor: "#5C8374",
-    borderColor: "#93B1A6",
+    backgroundColor: "#412D15",
+    borderColor: "#E1DCC9",
   },
   typeBtnTaskActive: {
     backgroundColor: "#7C3AED",
@@ -1709,20 +1709,20 @@ const styles = StyleSheet.create({
   typeText: {
     fontSize: 13,
     fontWeight: "700",
-    color: "#93B1A6",
+    color: "#E1DCC9",
   },
   typeTextActive: {
     color: "#FFFFFF",
   },
   input: {
-    backgroundColor: "#183D3D",
+    backgroundColor: "#1F150C",
     borderWidth: 1,
-    borderColor: "#2A5858",
+    borderColor: "#3A2817",
     borderRadius: 10,
     paddingHorizontal: 12,
     paddingVertical: 10,
     fontSize: 15,
-    color: "#F0F7F4",
+    color: "#F5F2E8",
   },
   notesInput: {
     minHeight: 76,
@@ -1735,9 +1735,9 @@ const styles = StyleSheet.create({
     marginTop: 10,
   },
   dateRow: {
-    backgroundColor: "#183D3D",
+    backgroundColor: "#1F150C",
     borderWidth: 1,
-    borderColor: "#2A5858",
+    borderColor: "#3A2817",
     borderRadius: 10,
     padding: 12,
     flexDirection: "row",
@@ -1748,7 +1748,7 @@ const styles = StyleSheet.create({
   dateValue: {
     flex: 1,
     fontSize: 14,
-    color: "#F0F7F4",
+    color: "#F5F2E8",
     fontWeight: "500",
   },
   dateBtns: {
@@ -1756,9 +1756,9 @@ const styles = StyleSheet.create({
     gap: 6,
   },
   smallBtn: {
-    backgroundColor: "#0B1F22",
+    backgroundColor: "#120B06",
     borderWidth: 1,
-    borderColor: "#5C8374",
+    borderColor: "#412D15",
     paddingHorizontal: 10,
     paddingVertical: 6,
     borderRadius: 8,
@@ -1766,7 +1766,7 @@ const styles = StyleSheet.create({
   smallBtnText: {
     fontSize: 12,
     fontWeight: "700",
-    color: "#F0F7F4",
+    color: "#F5F2E8",
   },
   clearBtn: {
     backgroundColor: "#451A1A",
@@ -1789,18 +1789,18 @@ const styles = StyleSheet.create({
     paddingHorizontal: 12,
     paddingVertical: 7,
     borderRadius: 18,
-    backgroundColor: "#183D3D",
+    backgroundColor: "#1F150C",
     borderWidth: 1,
-    borderColor: "#2A5858",
+    borderColor: "#3A2817",
   },
   repeatPillActive: {
-    backgroundColor: "#5C8374",
-    borderColor: "#93B1A6",
+    backgroundColor: "#412D15",
+    borderColor: "#E1DCC9",
   },
   repeatPillText: {
     fontSize: 12,
     fontWeight: "700",
-    color: "#93B1A6",
+    color: "#E1DCC9",
   },
   repeatPillTextActive: {
     color: "#FFFFFF",
@@ -1813,40 +1813,40 @@ const styles = StyleSheet.create({
     flexDirection: "row",
     alignItems: "center",
     gap: 8,
-    backgroundColor: "#183D3D",
+    backgroundColor: "#1F150C",
     borderWidth: 1,
-    borderColor: "#2A5858",
+    borderColor: "#3A2817",
     borderRadius: 10,
     paddingHorizontal: 12,
     paddingVertical: 8,
   },
   intervalLabel: {
     fontSize: 14,
-    color: "#93B1A6",
+    color: "#E1DCC9",
     fontWeight: "600",
   },
   intervalInput: {
     minWidth: 48,
     textAlign: "center",
-    backgroundColor: "#0B1F22",
+    backgroundColor: "#120B06",
     borderRadius: 8,
     paddingHorizontal: 8,
     paddingVertical: 6,
     fontSize: 14,
     fontWeight: "700",
-    color: "#F0F7F4",
+    color: "#F5F2E8",
   },
   alertInfoBox: {
-    backgroundColor: "#0B1F22",
+    backgroundColor: "#120B06",
     borderWidth: 1,
-    borderColor: "#2A5858",
+    borderColor: "#3A2817",
     borderRadius: 10,
     padding: 10,
     marginTop: 10,
   },
   alertInfoText: {
     fontSize: 12,
-    color: "#93B1A6",
+    color: "#E1DCC9",
     fontWeight: "500",
   },
   primaryActions: {
@@ -1854,7 +1854,7 @@ const styles = StyleSheet.create({
     gap: 10,
   },
   saveBtn: {
-    backgroundColor: "#5C8374",
+    backgroundColor: "#412D15",
     paddingVertical: 14,
     borderRadius: 12,
     alignItems: "center",
@@ -1868,15 +1868,15 @@ const styles = StyleSheet.create({
     fontWeight: "700",
   },
   icsBtn: {
-    backgroundColor: "#183D3D",
+    backgroundColor: "#1F150C",
     borderWidth: 1,
-    borderColor: "#93B1A6",
+    borderColor: "#E1DCC9",
     paddingVertical: 14,
     borderRadius: 12,
     alignItems: "center",
   },
   icsBtnText: {
-    color: "#F0F7F4",
+    color: "#F5F2E8",
     fontSize: 15,
     fontWeight: "700",
   },
@@ -1905,7 +1905,7 @@ const styles = StyleSheet.create({
     fontWeight: "700",
   },
   timingHint: {
-    color: "#93B1A6",
+    color: "#E1DCC9",
     fontSize: 12,
     lineHeight: 17,
     marginTop: 6,

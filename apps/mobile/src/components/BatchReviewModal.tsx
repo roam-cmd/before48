@@ -306,7 +306,7 @@ export function BatchReviewModal({
 const styles = StyleSheet.create({
   backdrop: {
     flex: 1,
-    backgroundColor: "rgba(4, 13, 18, 0.82)",
+    backgroundColor: "rgba(0, 0, 0, 0.82)",
     justifyContent: "flex-end",
   },
   sheet: {
@@ -428,7 +428,7 @@ const styles = StyleSheet.create({
     marginTop: 12,
     paddingTop: 10,
     borderTopWidth: 1,
-    borderTopColor: "#224B4B",
+    borderTopColor: "#3A2817",
   },
   cancelBtn: {
     flex: 1,

@@ -1,20 +1,20 @@
 export const COLORS = {
-  // Core 4-color palette
-  bg: "#040D12",
-  surface: "#183D3D",
-  primary: "#5C8374",
-  accent: "#93B1A6",
+  // Core 4-color espresso & warm parchment palette
+  bg: "#000000",
+  surface: "#1F150C",
+  primary: "#412D15",
+  accent: "#E1DCC9",
 
-  // Derived dark-teal surfaces & text for crisp readability
-  surfaceDeep: "#0B1F22",
-  surfaceElevated: "#1F4B4B",
-  border: "#2A5858",
-  textPrimary: "#F0F7F4",
-  textSecondary: "#93B1A6",
-  textMuted: "#6F9488",
+  // Derived warm dark surfaces & text for crisp readability
+  surfaceDeep: "#120B06",
+  surfaceElevated: "#2E2012",
+  border: "#3A2817",
+  textPrimary: "#F5F2E8",
+  textSecondary: "#E1DCC9",
+  textMuted: "#9C8F7A",
   white: "#FFFFFF",
 
-  // Semantic status colors (tuned for dark teal contrast)
+  // Semantic status colors (tuned for dark espresso contrast)
   eventBlue: "#38BDF8",
   taskPurple: "#A78BFA",
   killSwitchRed: "#FB7185",

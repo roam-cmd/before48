@@ -144,7 +144,7 @@ const styles = StyleSheet.create({
     width: 56,
     height: 76,
     borderRadius: 8,
-    backgroundColor: "#183D3D",
+    backgroundColor: "#1F150C",
   },
   textCol: {
     flex: 1,
@@ -198,7 +198,7 @@ const styles = StyleSheet.create({
     fontWeight: "600",
   },
   settingsBtn: {
-    backgroundColor: "#5C8374",
+    backgroundColor: "#412D15",
     paddingHorizontal: 14,
     paddingVertical: 8,
     borderRadius: 8,
