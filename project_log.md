@@ -674,3 +674,16 @@
 ### What Changed
 - Recolored `icon.png`, `android-icon-foreground.png`, `android-icon-background.png`, `splash-icon.png`, and `favicon.png` under `apps/mobile/assets/` to the Black (`#000000`) / Espresso (`#1F150C`) / Umber (`#412D15`) / Parchment (`#E1DCC9`) palette while preserving crisp edges and alpha transparency.
 - Updated `apps/mobile/app.json` `adaptiveIcon.backgroundColor` to `#000000` and updated the Shields.io badge colors in `README.md` (`412D15` / `1F150C` with `E1DCC9` Android logo) to match the recolored `icon.png`.
+
+
+---
+
+## 2026-12-11 — Show Tree-Branch Lines Only for Explicitly Linked Tasks & Events
+
+### What Changed
+- Updated `apps/mobile/src/components/TaskTimelineView.tsx`:
+  - Standalone tasks (across `Missed`, `Daily`, `Weekly`, `Monthly & Yearly`, `One-Time`, `Done · Today`, and `One-Time Done`) now render as clean full-width swipeable cards with no vertical connecting rail or dots.
+  - Parent tasks with linked sub-tasks now sit full-width (matching Event parent cards), with tree-branch rails, nodes, and connectors appearing exclusively for explicitly linked children (`Event → Tasks` and `Parent Task → Sub-Tasks`).
+
+### Verification
+- `cd apps/mobile && npm run typecheck && npm run lint && npm test` — 0 errors, 23/23 Vitest tests passed

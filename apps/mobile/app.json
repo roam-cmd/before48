@@ -63,10 +63,10 @@
       "expo-sqlite"
     ],
     "extra": {
-      "releaseLabel": "v1.0.16",
+      "releaseLabel": "v1.0.17",
       "releaseNotes": [
-        "Refreshed the entire app theme to a new dark espresso, warm umber, pure black, and parchment color palette",
-        "Updated all screens, cards, modals, calendar highlights, and the Progress heatmap to match the new warm dark theme"
+        "Removed vertical connecting lines between unrelated standalone tasks for a cleaner full-width card layout",
+        "Tree-branch lines now appear exclusively when tasks are explicitly linked to an Event or Parent Task"
       ],
       "eas": {
         "projectId": "2b829575-2035-4233-b850-f51f75e23784"

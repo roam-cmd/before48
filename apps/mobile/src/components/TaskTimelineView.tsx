@@ -232,7 +232,7 @@ function TaskTimelineViewComponent({
     task: ItemResponse,
     isFirst: boolean,
     isLast: boolean,
-    branchedFromEvent: boolean,
+    isConnectedChild: boolean,
     missedReason?: string,
     depth = 0,
   ): React.JSX.Element => {
@@ -244,23 +244,70 @@ function TaskTimelineViewComponent({
         ? ((task.is_completed ? doneChildrenByTaskId : activeChildrenByTaskId).get(task.id) ?? [])
         : [];
 
+    const cardContent = (
+      <View style={styles.cardSlot}>
+        {missedReason ? (
+          <View style={styles.missedReasonRow}>
+            <Ionicons name="warning-outline" size={11} color={COLORS.killSwitchRed} />
+            <Text style={styles.missedReasonText}>{missedReason}</Text>
+          </View>
+        ) : null}
+        <SwipeableTaskCard
+          item={task}
+          imageSource={source}
+          selectionMode={selectionMode}
+          selected={selectedIds?.has(task.id) ?? false}
+          swipeRightLabel={isMissed ? "Confirm" : "Done"}
+          swipeRightColor={isMissed ? COLORS.primary : COLORS.doneGreen}
+          onSwipeRight={
+            isMissed && onAcknowledgeMissed ? () => onAcknowledgeMissed(task) : undefined
+          }
+          onStartTimer={onStartTimer ? () => onStartTimer(task) : undefined}
+          onPressCard={() => onPressItem(task)}
+          onLongPress={onLongPressItem ? () => onLongPressItem(task) : undefined}
+          onPressThumb={() => {
+            if (source) {
+              onPressThumb(task, source);
+            }
+          }}
+          onToggleCompleted={(nextVal) => onToggleCompleted(task, nextVal)}
+        />
+      </View>
+    );
+
+    if (!isConnectedChild) {
+      return (
+        <View key={task.id}>
+          {cardContent}
+          {subTasks.length > 0 ? (
+            <View style={styles.eventChildrenWrap}>
+              {subTasks.map((child, cIdx) =>
+                renderNodeRow(
+                  child,
+                  cIdx === 0,
+                  cIdx === subTasks.length - 1,
+                  true,
+                  undefined,
+                  depth + 1,
+                ),
+              )}
+            </View>
+          ) : null}
+        </View>
+      );
+    }
+
     return (
       <View key={task.id} style={depth > 0 ? styles.subTaskIndent : undefined}>
         <View style={styles.nodeRow}>
           <View style={styles.railCol}>
             {isMissed ? (
-              <View
-                style={[
-                  styles.dashedRailTop,
-                  isFirst && !branchedFromEvent && styles.dashedRailHidden,
-                ]}
-              />
+              <View style={styles.dashedRailTop} />
             ) : (
               <View
                 style={[
                   styles.railLineTop,
-                  branchedFromEvent && isFirst && styles.railLineTopAttached,
-                  isFirst && !branchedFromEvent && styles.railHidden,
+                  isFirst && styles.railLineTopAttached,
                 ]}
               />
             )}
@@ -302,34 +349,7 @@ function TaskTimelineViewComponent({
             <View style={styles.branchConnector} />
           )}
 
-          <View style={styles.cardSlot}>
-            {missedReason ? (
-              <View style={styles.missedReasonRow}>
-                <Ionicons name="warning-outline" size={11} color={COLORS.killSwitchRed} />
-                <Text style={styles.missedReasonText}>{missedReason}</Text>
-              </View>
-            ) : null}
-            <SwipeableTaskCard
-              item={task}
-              imageSource={source}
-              selectionMode={selectionMode}
-              selected={selectedIds?.has(task.id) ?? false}
-              swipeRightLabel={isMissed ? "Confirm" : "Done"}
-              swipeRightColor={isMissed ? COLORS.primary : COLORS.doneGreen}
-              onSwipeRight={
-                isMissed && onAcknowledgeMissed ? () => onAcknowledgeMissed(task) : undefined
-              }
-              onStartTimer={onStartTimer ? () => onStartTimer(task) : undefined}
-              onPressCard={() => onPressItem(task)}
-              onLongPress={onLongPressItem ? () => onLongPressItem(task) : undefined}
-              onPressThumb={() => {
-                if (source) {
-                  onPressThumb(task, source);
-                }
-              }}
-              onToggleCompleted={(nextVal) => onToggleCompleted(task, nextVal)}
-            />
-          </View>
+          {cardContent}
         </View>
 
         {subTasks.length > 0 ? (
