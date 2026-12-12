@@ -57,7 +57,7 @@ import {
   cancelItemNotification,
   dismissOngoingFocusTimerNotification,
   showOngoingFocusTimerNotification,
-  syncDailyTasksReminder,
+  syncSummaryReminders,
   syncItemNotification,
 } from "../services/notificationService";
 import {
@@ -246,7 +246,7 @@ export function HomeScreen({ navigation }: Props): React.JSX.Element {
 
       setItems(loadedItems);
       setAcknowledgedMissedIds(new Set(ackIds));
-      void syncDailyTasksReminder(loadedItems);
+      void syncSummaryReminders(loadedItems);
       if (analyticsResult && !(savedTimer?.running && savedTimer.endsAtMs && savedTimer.endsAtMs <= Date.now())) {
         setAnalytics(analyticsResult);
       }
@@ -600,7 +600,7 @@ export function HomeScreen({ navigation }: Props): React.JSX.Element {
       const next = prev.map((entry) =>
         entry.id === item.id ? { ...entry, is_completed: nextCompleted } : entry,
       );
-      void syncDailyTasksReminder(next);
+      void syncSummaryReminders(next);
       return next;
     });
     try {

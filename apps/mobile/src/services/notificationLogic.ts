@@ -201,6 +201,162 @@ export function computeDailyTasksSummarySchedule(
   };
 }
 
+export const MISSED_RECAP_HOUR = 9;
+
+export interface MissedRecapEntry {
+  id: string;
+  title: string;
+}
+
+export interface MissedRecapSchedule {
+  kind: "scheduled" | "none";
+  triggerAt?: Date;
+  missedTasks: MissedRecapEntry[];
+  missedEvents: MissedRecapEntry[];
+}
+
+type RecapItem = Pick<
+  ItemResponse,
+  | "id"
+  | "title"
+  | "item_type"
+  | "is_completed"
+  | "event_start"
+  | "deadline_at"
+  | "created_at"
+  | "repeat_frequency"
+  | "repeat_interval"
+  | "repeat_until"
+>;
+
+function startOfLocalDay(date: Date): Date {
+  return new Date(date.getFullYear(), date.getMonth(), date.getDate());
+}
+
+function localDayDiff(a: Date, b: Date): number {
+  return Math.round((startOfLocalDay(a).getTime() - startOfLocalDay(b).getTime()) / 86400000);
+}
+
+function parseLocalDay(iso: string | null | undefined): Date | null {
+  if (!iso) {
+    return null;
+  }
+  const parsed = new Date(iso);
+  return Number.isNaN(parsed.getTime()) ? null : startOfLocalDay(parsed);
+}
+
+/**
+ * True when `day` is a cycle boundary for a recurring item anchored on `anchor`.
+ * `minCycles` = 0 counts the anchor day itself (daily tasks / recurring events);
+ * `minCycles` = 1 requires a full cycle to have passed (weekly/monthly/yearly tasks).
+ */
+function isRecurringDueOn(
+  anchor: Date,
+  day: Date,
+  frequency: ItemResponse["repeat_frequency"],
+  interval: number,
+  minCycles: number,
+): boolean {
+  const safeInterval = Math.max(1, interval || 1);
+  if (frequency === "daily") {
+    const diff = localDayDiff(day, anchor);
+    return diff >= minCycles * safeInterval && diff % safeInterval === 0;
+  }
+  if (frequency === "weekly") {
+    const diff = localDayDiff(day, anchor);
+    const cycle = 7 * safeInterval;
+    return diff >= minCycles * cycle && diff % cycle === 0;
+  }
+  if (frequency === "monthly") {
+    const monthDiff =
+      (day.getFullYear() - anchor.getFullYear()) * 12 + (day.getMonth() - anchor.getMonth());
+    return (
+      monthDiff >= minCycles * safeInterval &&
+      monthDiff % safeInterval === 0 &&
+      day.getDate() === anchor.getDate()
+    );
+  }
+  if (frequency === "yearly") {
+    const yearDiff = day.getFullYear() - anchor.getFullYear();
+    return (
+      yearDiff >= minCycles * safeInterval &&
+      yearDiff % safeInterval === 0 &&
+      day.getMonth() === anchor.getMonth() &&
+      day.getDate() === anchor.getDate()
+    );
+  }
+  return false;
+}
+
+/**
+ * Builds a single "Missed Yesterday" recap that fires at 9:00 AM tomorrow, listing
+ * every task due today and every event happening today that is still not marked
+ * Done / Attended. Rescheduled whenever items change, so completing an item before
+ * midnight removes it from tomorrow's recap.
+ */
+export function computeMissedRecapSchedule(
+  items: RecapItem[],
+  now: Date = new Date(),
+): MissedRecapSchedule {
+  const today = startOfLocalDay(now);
+  const missedTasks: MissedRecapEntry[] = [];
+  const missedEvents: MissedRecapEntry[] = [];
+
+  for (const item of items) {
+    if (item.is_completed) {
+      continue;
+    }
+    const untilDay = parseLocalDay(item.repeat_until);
+    if (item.repeat_frequency !== "none" && untilDay && untilDay.getTime() < today.getTime()) {
+      continue;
+    }
+    const startDay = parseLocalDay(item.event_start);
+    if (!startDay) {
+      continue;
+    }
+
+    if (item.item_type === "event") {
+      const happensToday =
+        item.repeat_frequency === "none"
+          ? startDay.getTime() === today.getTime()
+          : isRecurringDueOn(startDay, today, item.repeat_frequency, item.repeat_interval, 0);
+      if (happensToday) {
+        missedEvents.push({ id: item.id, title: item.title });
+      }
+      continue;
+    }
+
+    if (item.item_type !== "task") {
+      continue;
+    }
+
+    if (item.repeat_frequency === "none") {
+      const dueDay = parseLocalDay(item.deadline_at) ?? startDay;
+      if (dueDay.getTime() === today.getTime()) {
+        missedTasks.push({ id: item.id, title: item.title });
+      }
+      continue;
+    }
+
+    // Recurring tasks track from max(start, created) so new habits never retro-miss.
+    const createdDay = parseLocalDay(item.created_at) ?? startDay;
+    const anchor = startDay.getTime() > createdDay.getTime() ? startDay : createdDay;
+    const minCycles = item.repeat_frequency === "daily" ? 0 : 1;
+    if (isRecurringDueOn(anchor, today, item.repeat_frequency, item.repeat_interval, minCycles)) {
+      missedTasks.push({ id: item.id, title: item.title });
+    }
+  }
+
+  if (missedTasks.length === 0 && missedEvents.length === 0) {
+    return { kind: "none", missedTasks, missedEvents };
+  }
+
+  const triggerAt = new Date(today);
+  triggerAt.setDate(today.getDate() + 1);
+  triggerAt.setHours(MISSED_RECAP_HOUR, 0, 0, 0);
+  return { kind: "scheduled", triggerAt, missedTasks, missedEvents };
+}
+
 export type TaskDeadlineScheduleResult =
   | { kind: "none" }
   | { kind: "past_due" }

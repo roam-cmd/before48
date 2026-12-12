@@ -976,8 +976,10 @@ export function SettingsScreen({ navigation }: Props): React.JSX.Element {
             Notification Permission: {notifGranted ? "Granted" : "Not Granted"}
           </Text>
           <Text style={styles.helperText}>
-            Includes customizable Kill Switch alerts (48h default), 3-day Event reminders, and a
-            6:00 PM summary reminder (6h before midnight reset) for incomplete Daily Tasks.
+            Includes customizable Kill Switch alerts (48h default), 3-day Event reminders, a 6:00
+            PM summary reminder (6h before midnight reset) for incomplete Daily Tasks, and a 9:00
+            AM Missed Yesterday recap for tasks and events you didn&apos;t complete or mark
+            Attended.
           </Text>
           {!notifGranted ? (
             <Pressable style={styles.enableBtn} onPress={() => void handleEnableNotifications()}>

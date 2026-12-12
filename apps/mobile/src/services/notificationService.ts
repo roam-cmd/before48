@@ -6,6 +6,7 @@ import {
   computeDailyTasksSummarySchedule,
   computeEventReminderSchedule,
   computeKillSwitchSchedule,
+  computeMissedRecapSchedule,
   computeTaskDeadlineSchedule,
   formatLeadTimeLabel,
 } from "./notificationLogic";
@@ -15,7 +16,9 @@ const KILL_SWITCH_CHANNEL_ID = "kill-switch-alerts";
 const EVENT_REMINDER_CHANNEL_ID = "event-reminders";
 const DAILY_TASK_CHANNEL_ID = "daily-task-reminders";
 const FOCUS_TIMER_ONGOING_CHANNEL_ID = "focus-timer-ongoing";
+const MISSED_RECAP_CHANNEL_ID = "missed-recap";
 const DAILY_SUMMARY_KEY = "__daily_tasks_summary__";
+const MISSED_RECAP_KEY = "__missed_recap__";
 const ONGOING_TIMER_KEY = "__ongoing_focus_timer__";
 
 export function configureForegroundNotifications(): void {
@@ -47,6 +50,12 @@ export async function ensureNotificationChannel(): Promise<void> {
         name: "Daily Task Reset Reminders (6h Before)",
         importance: Notifications.AndroidImportance.DEFAULT,
         lightColor: "#E1DCC9",
+      });
+      await Notifications.setNotificationChannelAsync(MISSED_RECAP_CHANNEL_ID, {
+        name: "Missed Yesterday Recap (9:00 AM)",
+        importance: Notifications.AndroidImportance.HIGH,
+        vibrationPattern: [0, 200, 150, 200],
+        lightColor: "#FB7185",
       });
       await Notifications.setNotificationChannelAsync(FOCUS_TIMER_ONGOING_CHANNEL_ID, {
         name: "Active Focus Timer",
@@ -211,6 +220,72 @@ export async function syncItemNotification(
   } catch {
     return "permission_denied";
   }
+}
+
+function summarizeTitles(titles: string[], maxShown = 3): string {
+  const shown = titles.slice(0, maxShown).join(", ");
+  const extra = titles.length - maxShown;
+  return extra > 0 ? `${shown} +${extra} more` : shown;
+}
+
+export async function syncMissedRecapReminder(items: ItemResponse[]): Promise<void> {
+  await cancelItemNotification(MISSED_RECAP_KEY);
+  const plan = computeMissedRecapSchedule(items, new Date());
+  if (plan.kind !== "scheduled" || !plan.triggerAt) {
+    return;
+  }
+
+  const granted = await getNotificationPermissionGranted();
+  if (!granted) {
+    return;
+  }
+
+  const taskCount = plan.missedTasks.length;
+  const eventCount = plan.missedEvents.length;
+  const total = taskCount + eventCount;
+  const parts: string[] = [];
+  if (taskCount > 0) {
+    parts.push(`${taskCount} ${taskCount === 1 ? "task" : "tasks"}`);
+  }
+  if (eventCount > 0) {
+    parts.push(`${eventCount} ${eventCount === 1 ? "event" : "events"}`);
+  }
+
+  const lines: string[] = [];
+  if (taskCount > 0) {
+    lines.push(`Tasks: ${summarizeTitles(plan.missedTasks.map((t) => t.title))}`);
+  }
+  if (eventCount > 0) {
+    lines.push(
+      `Events not marked Attended: ${summarizeTitles(plan.missedEvents.map((e) => e.title))}`,
+    );
+  }
+
+  const single = total === 1 ? (plan.missedTasks[0] ?? plan.missedEvents[0]) : null;
+
+  try {
+    const notificationId = await Notifications.scheduleNotificationAsync({
+      content: {
+        title: `Missed Yesterday · ${parts.join(" & ")}`,
+        body: `${lines.join("\n")}\nTap to review and get back on track.`,
+        data: single ? { itemId: single.id } : { tab: "task" },
+        sound: true,
+      },
+      trigger: {
+        type: Notifications.SchedulableTriggerInputTypes.DATE,
+        date: plan.triggerAt,
+        channelId: MISSED_RECAP_CHANNEL_ID,
+      },
+    });
+    await setScheduledNotificationId(MISSED_RECAP_KEY, notificationId);
+  } catch {
+    // Non-blocking in Expo Go.
+  }
+}
+
+export async function syncSummaryReminders(items: ItemResponse[]): Promise<void> {
+  await syncDailyTasksReminder(items);
+  await syncMissedRecapReminder(items);
 }
 
 export async function syncDailyTasksReminder(items: ItemResponse[]): Promise<void> {
