@@ -20,11 +20,11 @@ interface AnalyticsViewProps {
 }
 
 const HEATMAP_COLORS = [
-  "#120B06", // level 0
-  "#2A1C0E", // level 1
-  "#412D15", // level 2
-  "#8B6E47", // level 3
-  "#E1DCC9", // level 4
+  "#120B06", // level 0 (none)
+  "#2F1E0E", // level 1 (dark brown)
+  "#54391C", // level 2 (warm brown)
+  "#A38B69", // level 3 (light tan)
+  "#FFFFFF", // level 4 (white)
 ] as const;
 
 const MISSED_COLORS = [
@@ -276,8 +276,8 @@ function AnalyticsViewComponent({
               const row = idx % DAYS_PER_WEEK;
               const x = LEFT_AXIS_W + col * cellStep;
               const y = TOP_AXIS_H + row * cellStep;
-              const hasMissed = day.missed > 0;
-              const fill = hasMissed
+              const isZeroDoneMissed = day.missed > 0 && day.count === 0;
+              const fill = isZeroDoneMissed
                 ? getMissedColor(day.missed)
                 : HEATMAP_COLORS[Math.min(4, Math.max(0, day.level))];
               const isSelected = selectedDay?.date === day.date;
@@ -291,7 +291,7 @@ function AnalyticsViewComponent({
                   rx={3.5}
                   ry={3.5}
                   fill={fill}
-                  stroke={isSelected ? COLORS.white : hasMissed ? "#9F1239" : COLORS.border}
+                  stroke={isSelected ? COLORS.white : isZeroDoneMissed ? "#9F1239" : COLORS.border}
                   strokeWidth={isSelected ? 1.5 : 0.6}
                   onPress={() => setSelectedDay(day)}
                 />

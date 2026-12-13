@@ -702,3 +702,16 @@
 ### Verification
 - `cd apps/mobile && npm run typecheck && npm run lint && npm test` — 0 errors, 25/25 Vitest tests passed
 - `cd apps/mobile && npx expo export --platform android` — bundled cleanly (1544 modules)
+
+
+---
+
+## 2026-12-13 — Heatmap Red Only on Zero-Done Missed Days & Dark-Brown-to-White Done Scale
+
+### What Changed
+- Updated `apps/mobile/src/components/AnalyticsView.tsx`:
+  - Changed the heatmap cell rule so a square only turns red when `day.missed > 0 && day.count === 0` (the user missed items and completed nothing at all that day).
+  - Whenever `day.count > 0`, the square uses the gradual Done scale from dark brown (`#2F1E0E`) through warm brown (`#54391C`) and light tan (`#A38B69`) up to white (`#FFFFFF`) based on completion count.
+
+### Verification
+- `cd apps/mobile && npm run typecheck && npm run lint && npm test` — 0 errors, 25/25 Vitest tests passed

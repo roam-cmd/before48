@@ -63,11 +63,10 @@
       "expo-sqlite"
     ],
     "extra": {
-      "releaseLabel": "v1.0.18",
+      "releaseLabel": "v1.0.19",
       "releaseNotes": [
-        "Added a 9:00 AM Missed Yesterday recap notification for incomplete tasks and un-attended events",
-        "Completing a task or marking an event Attended before midnight automatically clears it from tomorrow's recap",
-        "Updated Alerts & Reminders info in Settings to reflect the new morning recap"
+        "Activity Heatmap now only turns red on days where you missed items and completed nothing at all",
+        "Days with completed tasks use a gradual dark brown to white color scale based on how many items you finished"
       ],
       "eas": {
         "projectId": "2b829575-2035-4233-b850-f51f75e23784"
