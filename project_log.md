@@ -687,3 +687,18 @@
 
 ### Verification
 - `cd apps/mobile && npm run typecheck && npm run lint && npm test` — 0 errors, 23/23 Vitest tests passed
+
+
+---
+
+## 2026-12-13 — Next-Day 9:00 AM "Missed Yesterday" Recap Notification for Tasks & Events
+
+### What Changed
+- Added `computeMissedRecapSchedule()` in `apps/mobile/src/services/notificationLogic.ts` to detect incomplete tasks due today (one-time, daily, and cycle-boundary weekly/monthly/yearly tasks—never flagging brand-new habits on Day 0) and un-attended events happening today, scheduling a single 9:00 AM recap for tomorrow.
+- Added the `missed-recap` Android notification channel (`Missed Yesterday Recap (9:00 AM)`), `syncMissedRecapReminder()`, and `syncSummaryReminders()` in `apps/mobile/src/services/notificationService.ts`.
+- Wired `syncSummaryReminders` into `HomeScreen.tsx` (on feed load and every completion toggle, so completing a task or marking an event Attended before midnight removes it from tomorrow's recap) and updated the Alerts & Reminders description in `SettingsScreen.tsx`.
+- Added unit tests for `computeMissedRecapSchedule` in `apps/mobile/src/__tests__/notificationLogic.test.ts`.
+
+### Verification
+- `cd apps/mobile && npm run typecheck && npm run lint && npm test` — 0 errors, 25/25 Vitest tests passed
+- `cd apps/mobile && npx expo export --platform android` — bundled cleanly (1544 modules)

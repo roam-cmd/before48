@@ -4,6 +4,7 @@ import {
   computeDailyTasksSummarySchedule,
   computeEventReminderSchedule,
   computeKillSwitchSchedule,
+  computeMissedRecapSchedule,
   formatLeadTimeLabel,
 } from "../services/notificationLogic";
 
@@ -143,6 +144,95 @@ describe("computeDailyTasksSummarySchedule", () => {
     const now = new Date(2026, 11, 3, 14, 0, 0, 0);
     const result = computeDailyTasksSummarySchedule(
       [{ item_type: "task", repeat_frequency: "daily", is_completed: true }],
+      now,
+    );
+    expect(result.kind).toBe("none");
+  });
+});
+
+describe("computeMissedRecapSchedule", () => {
+  it("schedules 9:00 AM tomorrow for incomplete tasks and un-attended events due today", () => {
+    const now = new Date(2026, 11, 12, 17, 0, 0, 0);
+    const todayIso = new Date(2026, 11, 12, 10, 0, 0, 0).toISOString();
+    const result = computeMissedRecapSchedule(
+      [
+        {
+          id: "t1",
+          title: "Push Git",
+          item_type: "task",
+          is_completed: false,
+          event_start: todayIso,
+          deadline_at: null,
+          created_at: todayIso,
+          repeat_frequency: "daily",
+          repeat_interval: 1,
+          repeat_until: null,
+        },
+        {
+          id: "t2",
+          title: "Weekly Review",
+          item_type: "task",
+          is_completed: false,
+          event_start: todayIso,
+          deadline_at: null,
+          created_at: todayIso,
+          repeat_frequency: "weekly",
+          repeat_interval: 1,
+          repeat_until: null,
+        },
+        {
+          id: "e1",
+          title: "Team Demo",
+          item_type: "event",
+          is_completed: false,
+          event_start: todayIso,
+          deadline_at: null,
+          created_at: todayIso,
+          repeat_frequency: "none",
+          repeat_interval: 1,
+          repeat_until: null,
+        },
+      ],
+      now,
+    );
+    expect(result.kind).toBe("scheduled");
+    expect(result.triggerAt?.getDate()).toBe(13);
+    expect(result.triggerAt?.getHours()).toBe(9);
+    // Daily task included; brand-new Weekly task excluded on Day 0
+    expect(result.missedTasks.map((t) => t.id)).toEqual(["t1"]);
+    expect(result.missedEvents.map((e) => e.id)).toEqual(["e1"]);
+  });
+
+  it("returns none when all today's tasks are done and events are attended", () => {
+    const now = new Date(2026, 11, 12, 17, 0, 0, 0);
+    const todayIso = new Date(2026, 11, 12, 10, 0, 0, 0).toISOString();
+    const result = computeMissedRecapSchedule(
+      [
+        {
+          id: "t1",
+          title: "Push Git",
+          item_type: "task",
+          is_completed: true,
+          event_start: todayIso,
+          deadline_at: null,
+          created_at: todayIso,
+          repeat_frequency: "daily",
+          repeat_interval: 1,
+          repeat_until: null,
+        },
+        {
+          id: "e1",
+          title: "Team Demo",
+          item_type: "event",
+          is_completed: true,
+          event_start: todayIso,
+          deadline_at: null,
+          created_at: todayIso,
+          repeat_frequency: "none",
+          repeat_interval: 1,
+          repeat_until: null,
+        },
+      ],
       now,
     );
     expect(result.kind).toBe("none");

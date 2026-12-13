@@ -63,10 +63,11 @@
       "expo-sqlite"
     ],
     "extra": {
-      "releaseLabel": "v1.0.17",
+      "releaseLabel": "v1.0.18",
       "releaseNotes": [
-        "Removed vertical connecting lines between unrelated standalone tasks for a cleaner full-width card layout",
-        "Tree-branch lines now appear exclusively when tasks are explicitly linked to an Event or Parent Task"
+        "Added a 9:00 AM Missed Yesterday recap notification for incomplete tasks and un-attended events",
+        "Completing a task or marking an event Attended before midnight automatically clears it from tomorrow's recap",
+        "Updated Alerts & Reminders info in Settings to reflect the new morning recap"
       ],
       "eas": {
         "projectId": "2b829575-2035-4233-b850-f51f75e23784"
