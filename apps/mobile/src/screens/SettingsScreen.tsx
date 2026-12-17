@@ -44,7 +44,9 @@ import {
   loginCloudAccount,
   logoutCloudAccount,
   registerCloudAccount,
+  resendCloudVerificationOtp,
   syncCloudNow,
+  verifyCloudEmailOtp,
 } from "../services/syncService";
 import {
   checkForOtaUpdate,
@@ -84,6 +86,10 @@ export function SettingsScreen({ navigation }: Props): React.JSX.Element {
   const [authConfirmPassword, setAuthConfirmPassword] = useState<string>("");
   const [showAuthPassword, setShowAuthPassword] = useState<boolean>(false);
   const [authBusy, setAuthBusy] = useState<boolean>(false);
+  const [pendingVerificationEmail, setPendingVerificationEmail] = useState<string | null>(null);
+  const [otpCode, setOtpCode] = useState<string>("");
+  const [resendingOtp, setResendingOtp] = useState<boolean>(false);
+  const [resendCooldown, setResendCooldown] = useState<number>(0);
   const [syncingNow, setSyncingNow] = useState<boolean>(false);
   const [deletedItems, setDeletedItems] = useState<DeletedItemRecord[]>([]);
   const [showDeletedList, setShowDeletedList] = useState<boolean>(false);
@@ -137,6 +143,16 @@ export function SettingsScreen({ navigation }: Props): React.JSX.Element {
       active = false;
     };
   }, []);
+
+  useEffect(() => {
+    if (resendCooldown <= 0) {
+      return;
+    }
+    const timer = setInterval(() => {
+      setResendCooldown((prev) => (prev > 1 ? prev - 1 : 0));
+    }, 1000);
+    return () => clearInterval(timer);
+  }, [resendCooldown]);
 
   const isDirtyKeys = useMemo(
     () =>
@@ -386,6 +402,16 @@ export function SettingsScreen({ navigation }: Props): React.JSX.Element {
         authMode === "register"
           ? await registerCloudAccount(syncServerUrl, trimmedEmail, authPassword)
           : await loginCloudAccount(syncServerUrl, trimmedEmail, authPassword);
+      if (result.status === "verification_required") {
+        setPendingVerificationEmail(result.email);
+        setOtpCode("");
+        setResendCooldown(60);
+        setToast({
+          message: result.message,
+          icon: "mail-outline",
+        });
+        return;
+      }
       setCloudSession(result.session);
       setAuthPassword("");
       setAuthConfirmPassword("");
@@ -404,6 +430,74 @@ export function SettingsScreen({ navigation }: Props): React.JSX.Element {
       });
     } finally {
       setAuthBusy(false);
+    }
+  };
+
+  const handleVerifyOtp = async () => {
+    if (!pendingVerificationEmail) {
+      return;
+    }
+    const cleaned = otpCode.replace(/\D/g, "");
+    if (cleaned.length !== 6) {
+      setDialog({
+        title: "Invalid Code",
+        message: "Enter the 6-digit verification code from your email.",
+        tone: "warning",
+        confirmLabel: "OK",
+        cancelLabel: null,
+        onConfirm: () => setDialog(null),
+      });
+      return;
+    }
+    setAuthBusy(true);
+    try {
+      const result = await verifyCloudEmailOtp(syncServerUrl, pendingVerificationEmail, cleaned);
+      setCloudSession(result.session);
+      setPendingVerificationEmail(null);
+      setOtpCode("");
+      setAuthPassword("");
+      setAuthConfirmPassword("");
+      setToast({
+        message: `Email verified & synced ${result.syncedItems} ${result.syncedItems === 1 ? "item" : "items"}!`,
+        icon: "cloud-done-outline",
+      });
+    } catch (err) {
+      setDialog({
+        title: "Verification Failed",
+        message: err instanceof Error ? err.message : "Could not verify email code.",
+        tone: "warning",
+        confirmLabel: "OK",
+        cancelLabel: null,
+        onConfirm: () => setDialog(null),
+      });
+    } finally {
+      setAuthBusy(false);
+    }
+  };
+
+  const handleResendOtp = async () => {
+    if (!pendingVerificationEmail || resendCooldown > 0) {
+      return;
+    }
+    setResendingOtp(true);
+    try {
+      const res = await resendCloudVerificationOtp(syncServerUrl, pendingVerificationEmail);
+      setResendCooldown(60);
+      setToast({
+        message: res.message,
+        icon: "mail-outline",
+      });
+    } catch (err) {
+      setDialog({
+        title: "Resend Failed",
+        message: err instanceof Error ? err.message : "Could not resend verification code.",
+        tone: "warning",
+        confirmLabel: "OK",
+        cancelLabel: null,
+        onConfirm: () => setDialog(null),
+      });
+    } finally {
+      setResendingOtp(false);
     }
   };
 
@@ -720,6 +814,72 @@ export function SettingsScreen({ navigation }: Props): React.JSX.Element {
                   </Text>
                 </Pressable>
               </View>
+            </>
+          ) : pendingVerificationEmail ? (
+            <>
+              <Text style={styles.infoText}>Verify your email</Text>
+              <Text style={styles.helperText}>
+                Enter the 6-digit code sent to {pendingVerificationEmail}. Check Spam if you
+                don&apos;t see it within a minute.
+              </Text>
+              <Text style={styles.label}>6-Digit Verification Code</Text>
+              <TextInput
+                style={[styles.input, styles.otpInput]}
+                value={otpCode}
+                onChangeText={(text) => setOtpCode(text.replace(/\D/g, "").slice(0, 6))}
+                placeholder="123456"
+                placeholderTextColor="#9C8F7A"
+                keyboardType="number-pad"
+                maxLength={6}
+                autoFocus
+              />
+              <View style={styles.cloudActionRow}>
+                <Pressable
+                  style={[styles.primaryBtn, styles.flexBtn, authBusy && styles.btnDisabled]}
+                  onPress={() => void handleVerifyOtp()}
+                  disabled={authBusy}
+                >
+                  <Text
+                    style={styles.primaryBtnText}
+                    numberOfLines={1}
+                    adjustsFontSizeToFit
+                    minimumFontScale={0.82}
+                  >
+                    {authBusy ? "Verifying..." : "Verify & Sync"}
+                  </Text>
+                </Pressable>
+                <Pressable
+                  style={[
+                    styles.secondaryBtn,
+                    styles.flexBtn,
+                    (resendingOtp || resendCooldown > 0) && styles.btnDisabled,
+                  ]}
+                  onPress={() => void handleResendOtp()}
+                  disabled={resendingOtp || resendCooldown > 0}
+                >
+                  <Text
+                    style={styles.secondaryBtnText}
+                    numberOfLines={1}
+                    adjustsFontSizeToFit
+                    minimumFontScale={0.82}
+                  >
+                    {resendingOtp
+                      ? "Sending..."
+                      : resendCooldown > 0
+                        ? `Resend (${resendCooldown}s)`
+                        : "Resend Code"}
+                  </Text>
+                </Pressable>
+              </View>
+              <Pressable
+                style={styles.advancedToggleBtn}
+                onPress={() => {
+                  setPendingVerificationEmail(null);
+                  setOtpCode("");
+                }}
+              >
+                <Text style={styles.advancedToggleText}>← Back / Change Email</Text>
+              </Pressable>
             </>
           ) : (
             <>
@@ -1359,5 +1519,11 @@ const styles = StyleSheet.create({
     color: "#FFFFFF",
     fontSize: 12,
     fontWeight: "700",
+  },
+  otpInput: {
+    textAlign: "center",
+    fontSize: 20,
+    fontWeight: "800",
+    letterSpacing: 6,
   },
 });

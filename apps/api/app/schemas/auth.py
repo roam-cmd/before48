@@ -46,6 +46,7 @@ class UserResponse(BaseModel):
 
     id: uuid.UUID
     email: str
+    email_verified: bool
     created_at: datetime
 
     @classmethod
@@ -53,7 +54,12 @@ class UserResponse(BaseModel):
         created = user.created_at
         if created.tzinfo is None:
             created = created.replace(tzinfo=UTC)
-        return cls(id=user.id, email=user.email, created_at=created)
+        return cls(
+            id=user.id,
+            email=user.email,
+            email_verified=user.email_verified,
+            created_at=created,
+        )
 
 
 class AuthTokenResponse(BaseModel):
@@ -62,3 +68,38 @@ class AuthTokenResponse(BaseModel):
     access_token: str
     token_type: str = "bearer"
     user: UserResponse
+
+
+class RegisterResponse(BaseModel):
+    """Registration outcome: either immediate JWT (when Brevo disabled) or OTP prompt."""
+
+    verification_required: bool = False
+    email: str
+    message: str
+    access_token: str | None = None
+    token_type: str = "bearer"
+    user: UserResponse | None = None
+
+
+class VerifyEmailRequest(BaseModel):
+    """6-digit OTP verification payload."""
+
+    model_config = ConfigDict(extra="forbid")
+
+    email: str = Field(min_length=3, max_length=255)
+    code: str = Field(min_length=6, max_length=6, pattern=r"^\d{6}$")
+
+
+class ResendVerificationRequest(BaseModel):
+    """Email payload for resending a 6-digit verification code."""
+
+    model_config = ConfigDict(extra="forbid")
+
+    email: str = Field(min_length=3, max_length=255)
+
+
+class ResendVerificationResponse(BaseModel):
+    """Result after requesting a fresh verification OTP."""
+
+    email: str
+    message: str

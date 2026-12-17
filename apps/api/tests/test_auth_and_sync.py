@@ -2,9 +2,13 @@ import uuid
 from datetime import UTC, datetime, timedelta
 
 import httpx
+import pytest
 from fastapi import FastAPI
+from pydantic import SecretStr
 
+from app.core.config import Settings
 from app.core.database import normalize_database_url
+from app.services import email_service
 
 STRONG_PASSWORD = "StrongPassword1!"
 
@@ -177,3 +181,73 @@ async def test_two_device_bidirectional_cloud_sync(test_app: FastAPI) -> None:
         assert sync_b_del.status_code == 200
         assert sync_b_del.json()["items"] == []
         assert item_id in sync_b_del.json()["deleted_item_ids"]
+
+
+async def test_email_verification_with_brevo_otp(
+    test_app: FastAPI, test_settings: Settings, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    sent_codes: list[tuple[str, str]] = []
+    monkeypatch.setattr(test_settings, "brevo_api_key", SecretStr("test-brevo-key"))
+    monkeypatch.setattr(test_settings, "brevo_sender_email", "noreply@before48.test")
+
+    def fake_send(recipient_email: str, code: str, _settings: object) -> None:
+        sent_codes.append((recipient_email, code))
+
+    monkeypatch.setattr(email_service, "send_verification_email", fake_send)
+    monkeypatch.setattr("app.routers.auth.send_verification_email", fake_send)
+
+    async with httpx.AsyncClient(
+        transport=httpx.ASGITransport(app=test_app), base_url="http://test"
+    ) as client:
+        reg = await client.post(
+            "/api/v1/auth/register",
+            json={"email": "VerifyUser@Example.com", "password": STRONG_PASSWORD},
+        )
+        assert reg.status_code == 201
+        reg_body = reg.json()
+        assert reg_body["verification_required"] is True
+        assert reg_body["access_token"] is None
+        assert len(sent_codes) == 1
+        recipient, otp_code = sent_codes[0]
+        assert recipient == "verifyuser@example.com"
+        assert len(otp_code) == 6 and otp_code.isdigit()
+
+        # Login before verifying returns 403 EMAIL_NOT_VERIFIED
+        unverified_login = await client.post(
+            "/api/v1/auth/login",
+            json={"email": "verifyuser@example.com", "password": STRONG_PASSWORD},
+        )
+        assert unverified_login.status_code == 403
+        assert "EMAIL_NOT_VERIFIED" in unverified_login.json()["detail"]
+
+        # Resend within 60s hits cooldown
+        cooldown = await client.post(
+            "/api/v1/auth/resend-verification",
+            json={"email": "verifyuser@example.com"},
+        )
+        assert cooldown.status_code == 429
+
+        # Wrong 6-digit code fails
+        wrong_code = "000000" if otp_code != "000000" else "111111"
+        bad_verify = await client.post(
+            "/api/v1/auth/verify-email",
+            json={"email": "verifyuser@example.com", "code": wrong_code},
+        )
+        assert bad_verify.status_code == 400
+
+        # Valid 6-digit code verifies and returns JWT
+        ok_verify = await client.post(
+            "/api/v1/auth/verify-email",
+            json={"email": "verifyuser@example.com", "code": otp_code},
+        )
+        assert ok_verify.status_code == 200
+        verify_body = ok_verify.json()
+        assert verify_body["user"]["email_verified"] is True
+        assert verify_body["access_token"].count(".") == 2
+
+        # Duplicate register after verification returns 409
+        dup_after = await client.post(
+            "/api/v1/auth/register",
+            json={"email": "verifyuser@example.com", "password": STRONG_PASSWORD},
+        )
+        assert dup_after.status_code == 409

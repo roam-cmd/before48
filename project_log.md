@@ -715,3 +715,23 @@
 
 ### Verification
 - `cd apps/mobile && npm run typecheck && npm run lint && npm test` — 0 errors, 25/25 Vitest tests passed
+
+
+---
+
+## 2026-12-17 — Brevo 6-Digit Email Verification (OTP) for Cloud Sync Accounts
+
+### What Changed
+- **Backend (`apps/api/`):**
+  - Added `email_verified`, `verification_code_hash`, `verification_expires_at`, and `verification_sent_at` on `User` (`app/models/user.py`) with Alembic migration `0010_add_email_verification.py` (backfilling existing accounts as `email_verified = true`).
+  - Added `app/services/email_service.py` using Brevo's HTTPS API (`https://api.brevo.com/v3/smtp/email`), HMAC-SHA256 OTP hashing, 10-minute code expiry, and 60-second resend cooldown.
+  - Updated `app/routers/auth.py` & `app/schemas/auth.py` with `POST /api/v1/auth/verify-email`, `POST /api/v1/auth/resend-verification`, OTP-gated `/register` and `/login` when `BREVO_API_KEY` is configured (auto-verifying local/self-hosted signups when Brevo is unset), and added `test_email_verification_with_brevo_otp` in `tests/test_auth_and_sync.py`.
+  - Documented `BREVO_API_KEY`, `BREVO_SENDER_EMAIL`, and `BREVO_SENDER_NAME` in `app/core/config.py`, `.env.example`, `render.yaml`, and `runbook.md`.
+- **Mobile (`apps/mobile/`):**
+  - Updated `src/services/syncService.ts` (`verifyCloudEmailOtp`, `resendCloudVerificationOtp`, and `verification_required` handling in register/login).
+  - Updated `src/screens/SettingsScreen.tsx` with an inline **Verify your email** 6-digit OTP step, **Verify & Sync**, **Resend Code** (with live 60s countdown), and **Back / Change Email**.
+
+### Verification
+- `cd apps/api && uv run ruff check . && uv run pytest -v` — 0 errors, 29/29 passed
+- `cd apps/mobile && npm run typecheck && npm run lint && npm test` — 0 errors, 25/25 passed
+- `cd apps/mobile && npx expo export --platform android` — bundled cleanly (1544 modules)

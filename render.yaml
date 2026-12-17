@@ -16,3 +16,9 @@ services:
         value: "30"
       - key: ALLOW_SERVER_KEY_FALLBACK
         value: "false"
+      - key: BREVO_API_KEY
+        sync: false
+      - key: BREVO_SENDER_EMAIL
+        sync: false
+      - key: BREVO_SENDER_NAME
+        value: "Before48"

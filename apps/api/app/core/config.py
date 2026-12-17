@@ -35,6 +35,10 @@ class Settings(BaseSettings):
     jwt_secret: SecretStr = SecretStr("dev-insecure-jwt-secret-change-in-production")
     jwt_expire_days: int = 30
 
+    brevo_api_key: SecretStr | None = None
+    brevo_sender_email: str | None = None
+    brevo_sender_name: str = "Before48"
+
 
 @lru_cache
 def get_settings() -> Settings:

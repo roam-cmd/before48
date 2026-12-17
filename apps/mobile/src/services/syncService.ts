@@ -48,12 +48,19 @@ function extractErrorDetail(body: unknown, fallback: string): string {
   return fallback;
 }
 
-async function postAuth(
+export type CloudAuthResult =
+  | { status: "authenticated"; session: CloudAuthSession; syncedItems: number }
+  | { status: "verification_required"; email: string; message: string };
+
+async function postJsonAuth(
   serverUrl: string,
-  path: "/api/v1/auth/register" | "/api/v1/auth/login",
-  email: string,
-  password: string,
-): Promise<CloudAuthSession> {
+  path:
+    | "/api/v1/auth/register"
+    | "/api/v1/auth/login"
+    | "/api/v1/auth/verify-email"
+    | "/api/v1/auth/resend-verification",
+  payload: Record<string, string>,
+): Promise<{ status: number; ok: boolean; parsed: unknown; normalizedUrl: string }> {
   const urlCheck = validateApiBaseUrl(serverUrl);
   if (!urlCheck.ok) {
     throw new Error(urlCheck.error);
@@ -65,7 +72,7 @@ async function postAuth(
     response = await fetch(`${normalizedUrl}${path}`, {
       method: "POST",
       headers: { "Content-Type": "application/json" },
-      body: JSON.stringify({ email: email.trim(), password }),
+      body: JSON.stringify(payload),
     });
   } catch (err) {
     const reason = err instanceof Error ? err.message : "Network error.";
@@ -81,10 +88,13 @@ async function postAuth(
     parsed = null;
   }
 
-  if (!response.ok) {
-    throw new Error(extractErrorDetail(parsed, `Authentication failed (HTTP ${response.status}).`));
-  }
+  return { status: response.status, ok: response.ok, parsed, normalizedUrl };
+}
 
+async function saveSessionFromTokenBody(
+  parsed: unknown,
+  normalizedUrl: string,
+): Promise<{ session: CloudAuthSession; syncedItems: number }> {
   if (
     !isRecord(parsed) ||
     typeof parsed.access_token !== "string" ||
@@ -104,29 +114,98 @@ async function postAuth(
     lastSyncedAt: null,
   };
   await saveCloudAuthSession(session);
-  return session;
+  const syncResult = await syncCloudNow();
+  const updated = (await getCloudAuthSession()) ?? session;
+  return { session: updated, syncedItems: syncResult.itemCount };
 }
 
 export async function registerCloudAccount(
   serverUrl: string,
   email: string,
   password: string,
-): Promise<{ session: CloudAuthSession; syncedItems: number }> {
-  const session = await postAuth(serverUrl, "/api/v1/auth/register", email, password);
-  const syncResult = await syncCloudNow();
-  const updated = (await getCloudAuthSession()) ?? session;
-  return { session: updated, syncedItems: syncResult.itemCount };
+): Promise<CloudAuthResult> {
+  const { status, ok, parsed, normalizedUrl } = await postJsonAuth(
+    serverUrl,
+    "/api/v1/auth/register",
+    { email: email.trim(), password },
+  );
+  if (!ok) {
+    throw new Error(extractErrorDetail(parsed, `Registration failed (HTTP ${status}).`));
+  }
+  if (isRecord(parsed) && parsed.verification_required === true) {
+    return {
+      status: "verification_required",
+      email: typeof parsed.email === "string" ? parsed.email : email.trim().toLowerCase(),
+      message:
+        typeof parsed.message === "string"
+          ? parsed.message
+          : "Enter the 6-digit verification code sent to your email.",
+    };
+  }
+  const authed = await saveSessionFromTokenBody(parsed, normalizedUrl);
+  return { status: "authenticated", ...authed };
 }
 
 export async function loginCloudAccount(
   serverUrl: string,
   email: string,
   password: string,
+): Promise<CloudAuthResult> {
+  const { status, ok, parsed, normalizedUrl } = await postJsonAuth(
+    serverUrl,
+    "/api/v1/auth/login",
+    { email: email.trim(), password },
+  );
+  if (!ok) {
+    const detail = extractErrorDetail(parsed, `Authentication failed (HTTP ${status}).`);
+    if (status === 403 && /^EMAIL_NOT_VERIFIED:/i.test(detail)) {
+      return {
+        status: "verification_required",
+        email: email.trim().toLowerCase(),
+        message: detail.replace(/^EMAIL_NOT_VERIFIED:\s*/i, ""),
+      };
+    }
+    throw new Error(detail);
+  }
+  const authed = await saveSessionFromTokenBody(parsed, normalizedUrl);
+  return { status: "authenticated", ...authed };
+}
+
+export async function verifyCloudEmailOtp(
+  serverUrl: string,
+  email: string,
+  code: string,
 ): Promise<{ session: CloudAuthSession; syncedItems: number }> {
-  const session = await postAuth(serverUrl, "/api/v1/auth/login", email, password);
-  const syncResult = await syncCloudNow();
-  const updated = (await getCloudAuthSession()) ?? session;
-  return { session: updated, syncedItems: syncResult.itemCount };
+  const { status, ok, parsed, normalizedUrl } = await postJsonAuth(
+    serverUrl,
+    "/api/v1/auth/verify-email",
+    { email: email.trim(), code: code.trim() },
+  );
+  if (!ok) {
+    throw new Error(extractErrorDetail(parsed, `Verification failed (HTTP ${status}).`));
+  }
+  return saveSessionFromTokenBody(parsed, normalizedUrl);
+}
+
+export async function resendCloudVerificationOtp(
+  serverUrl: string,
+  email: string,
+): Promise<{ email: string; message: string }> {
+  const { status, ok, parsed } = await postJsonAuth(
+    serverUrl,
+    "/api/v1/auth/resend-verification",
+    { email: email.trim() },
+  );
+  if (!ok) {
+    throw new Error(extractErrorDetail(parsed, `Could not resend code (HTTP ${status}).`));
+  }
+  return {
+    email: isRecord(parsed) && typeof parsed.email === "string" ? parsed.email : email.trim(),
+    message:
+      isRecord(parsed) && typeof parsed.message === "string"
+        ? parsed.message
+        : "Sent a fresh 6-digit verification code.",
+  };
 }
 
 export async function logoutCloudAccount(): Promise<void> {

@@ -139,10 +139,15 @@ Deploy `apps/api/` for \$0/month so Before48 can sync across devices over mobile
    - Push this repo to GitHub, then choose **New → Blueprint** and select the repo (Render reads [`render.yaml`](./render.yaml) automatically: Docker runtime, `rootDir: apps/api`, free plan, health check `/api/v1/health`, auto-generated `JWT_SECRET`).
    - When prompted for `DATABASE_URL`, paste your Neon connection string.
    - On startup, the container automatically runs `alembic upgrade head` against Neon and binds to Render's `$PORT`.
-3. **Verify deployment:**
+3. **Optional — Enable 6-Digit Email Verification via Brevo (Recommended for Public/Production):**
+   - Without Brevo configured, new accounts are auto-verified for local/self-hosted convenience. To require 6-digit OTP email confirmation on new signups:
+     1. Create a free [Brevo](https://www.brevo.com) account (300 emails/day free) and verify a **Sender** email (e.g., your Gmail) under **Senders, Domains & Dedicated IPs**.
+     2. Create an API key under **SMTP & API → API Keys**.
+     3. In Render → **Environment**, set `BREVO_API_KEY` and `BREVO_SENDER_EMAIL` (plus optional `BREVO_SENDER_NAME`, default `Before48`).
+4. **Verify deployment:**
    ```bash
    curl https://<your-service>.onrender.com/api/v1/health
    ```
    *(Note: Render's free tier spins down after 15 minutes of inactivity; the first request after idle takes ~30–50 seconds to wake up.)*
-4. **Connect from the Before48 Android app:**
-   - Open **API Keys & Settings → Cloud Account & Multi-Device Sync**, paste `https://<your-service>.onrender.com` into **Sync Server URL**, and tap **Create Account & Sync**.
+5. **Connect from the Before48 Android app:**
+   - Open **API Keys & Settings → Cloud Account & Multi-Device Sync**, tap **Create Account**, and enter the 6-digit verification code sent to your email (if Brevo is enabled).
