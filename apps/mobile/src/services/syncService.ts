@@ -5,6 +5,7 @@ import {
   dbApplySyncSnapshot,
   dbExportSyncSnapshot,
   type SyncCompletionSnapshot,
+  type SyncTombstoneSnapshot,
 } from "./localDb";
 import {
   type CloudAuthSession,
@@ -25,6 +26,7 @@ interface SyncEndpointResponse {
   server_time: string;
   items: unknown[];
   deleted_item_ids: unknown[];
+  deleted_items?: unknown[];
   completions: unknown[];
 }
 
@@ -58,7 +60,9 @@ async function postJsonAuth(
     | "/api/v1/auth/register"
     | "/api/v1/auth/login"
     | "/api/v1/auth/verify-email"
-    | "/api/v1/auth/resend-verification",
+    | "/api/v1/auth/resend-verification"
+    | "/api/v1/auth/forgot-password"
+    | "/api/v1/auth/reset-password",
   payload: Record<string, string>,
 ): Promise<{ status: number; ok: boolean; parsed: unknown; normalizedUrl: string }> {
   const urlCheck = validateApiBaseUrl(serverUrl);
@@ -208,6 +212,44 @@ export async function resendCloudVerificationOtp(
   };
 }
 
+export async function requestPasswordResetOtp(
+  serverUrl: string,
+  email: string,
+): Promise<{ email: string; message: string }> {
+  const { status, ok, parsed } = await postJsonAuth(
+    serverUrl,
+    "/api/v1/auth/forgot-password",
+    { email: email.trim() },
+  );
+  if (!ok) {
+    throw new Error(extractErrorDetail(parsed, `Could not send reset code (HTTP ${status}).`));
+  }
+  return {
+    email: isRecord(parsed) && typeof parsed.email === "string" ? parsed.email : email.trim(),
+    message:
+      isRecord(parsed) && typeof parsed.message === "string"
+        ? parsed.message
+        : "Sent a 6-digit password reset code.",
+  };
+}
+
+export async function confirmPasswordReset(
+  serverUrl: string,
+  email: string,
+  code: string,
+  newPassword: string,
+): Promise<{ session: CloudAuthSession; syncedItems: number }> {
+  const { status, ok, parsed, normalizedUrl } = await postJsonAuth(
+    serverUrl,
+    "/api/v1/auth/reset-password",
+    { email: email.trim(), code: code.trim(), new_password: newPassword },
+  );
+  if (!ok) {
+    throw new Error(extractErrorDetail(parsed, `Password reset failed (HTTP ${status}).`));
+  }
+  return saveSessionFromTokenBody(parsed, normalizedUrl);
+}
+
 export async function logoutCloudAccount(): Promise<void> {
   await saveCloudAuthSession(null);
 }
@@ -228,7 +270,7 @@ async function runSyncCloudInternal(): Promise<{
     return { synced: false, syncedAt: null, itemCount: 0 };
   }
 
-  const snapshot = await dbExportSyncSnapshot();
+  const snapshot = await dbExportSyncSnapshot(session.lastSyncedAt);
   let response: Response;
   try {
     response = await fetch(`${session.serverUrl}/api/v1/sync`, {
@@ -275,6 +317,14 @@ async function runSyncCloudInternal(): Promise<{
   const deletedIds: string[] = syncBody.deleted_item_ids.filter(
     (id): id is string => typeof id === "string" && id.length > 0,
   );
+  const remoteTombstones: SyncTombstoneSnapshot[] = [];
+  if (Array.isArray(syncBody.deleted_items)) {
+    for (const raw of syncBody.deleted_items) {
+      if (isRecord(raw) && typeof raw.id === "string" && typeof raw.deleted_at === "string") {
+        remoteTombstones.push({ id: raw.id, deleted_at: raw.deleted_at });
+      }
+    }
+  }
   const remoteCompletions: SyncCompletionSnapshot[] = [];
   for (const raw of syncBody.completions) {
     if (
@@ -296,6 +346,7 @@ async function runSyncCloudInternal(): Promise<{
     deletedIds,
     remoteCompletions,
     snapshot.deleted_item_ids,
+    remoteTombstones,
   );
   await updateCloudLastSyncedAt(syncBody.server_time);
   return {

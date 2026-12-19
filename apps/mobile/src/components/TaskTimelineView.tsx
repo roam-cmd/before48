@@ -22,6 +22,7 @@ interface TaskTimelineViewProps {
   onPressThumb: (item: ItemResponse, source: ProofImageSource) => void;
   onToggleCompleted: (item: ItemResponse, nextVal: boolean) => void;
   onAcknowledgeMissed?: (item: ItemResponse) => void;
+  onMoveToToday?: (item: ItemResponse) => void;
   onStartTimer?: (item: ItemResponse) => void;
   onClearDone?: (doneItems: ItemResponse[]) => void;
 }
@@ -58,6 +59,7 @@ function TaskTimelineViewComponent({
   onPressThumb,
   onToggleCompleted,
   onAcknowledgeMissed,
+  onMoveToToday,
   onStartTimer,
   onClearDone,
 }: TaskTimelineViewProps): React.JSX.Element {
@@ -248,8 +250,20 @@ function TaskTimelineViewComponent({
       <View style={styles.cardSlot}>
         {missedReason ? (
           <View style={styles.missedReasonRow}>
-            <Ionicons name="warning-outline" size={11} color={COLORS.killSwitchRed} />
-            <Text style={styles.missedReasonText}>{missedReason}</Text>
+            <View style={styles.missedReasonLeft}>
+              <Ionicons name="warning-outline" size={11} color={COLORS.killSwitchRed} />
+              <Text style={styles.missedReasonText}>{missedReason}</Text>
+            </View>
+            {task.repeat_frequency === "none" && onMoveToToday ? (
+              <Pressable
+                style={styles.moveTodayBtn}
+                onPress={() => onMoveToToday(task)}
+                hitSlop={6}
+              >
+                <Ionicons name="today-outline" size={11} color={COLORS.accent} />
+                <Text style={styles.moveTodayText}>Move to Today</Text>
+              </Pressable>
+            ) : null}
           </View>
         ) : null}
         <SwipeableTaskCard
@@ -553,9 +567,32 @@ const styles = StyleSheet.create({
   missedReasonRow: {
     flexDirection: "row",
     alignItems: "center",
-    gap: 4,
+    justifyContent: "space-between",
+    gap: 8,
     marginBottom: 4,
-    marginLeft: 2,
+    paddingHorizontal: 2,
+  },
+  missedReasonLeft: {
+    flexDirection: "row",
+    alignItems: "center",
+    gap: 4,
+    flexShrink: 1,
+  },
+  moveTodayBtn: {
+    flexDirection: "row",
+    alignItems: "center",
+    gap: 4,
+    backgroundColor: COLORS.surface,
+    borderWidth: 1,
+    borderColor: COLORS.border,
+    borderRadius: 999,
+    paddingHorizontal: 9,
+    paddingVertical: 3,
+  },
+  moveTodayText: {
+    color: COLORS.accent,
+    fontSize: 10.5,
+    fontWeight: "700",
   },
   missedReasonText: {
     color: "#FDA4AF",

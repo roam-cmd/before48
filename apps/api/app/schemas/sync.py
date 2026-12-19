@@ -48,20 +48,32 @@ class SyncCompletionPayload(BaseModel):
     completed_at: datetime
 
 
+class SyncTombstonePayload(BaseModel):
+    """Timestamped soft-delete tombstone for conflict-safe multi-device sync."""
+
+    model_config = ConfigDict(extra="ignore")
+
+    id: uuid.UUID
+    deleted_at: datetime
+
+
 class SyncRequest(BaseModel):
     """Bidirectional sync push payload from a device."""
 
     model_config = ConfigDict(extra="forbid")
 
+    since: datetime | None = None
     items: list[SyncItemPayload] = Field(default_factory=list)
     deleted_item_ids: list[uuid.UUID] = Field(default_factory=list)
+    deleted_items: list[SyncTombstonePayload] = Field(default_factory=list)
     completions: list[SyncCompletionPayload] = Field(default_factory=list)
 
 
 class SyncResponse(BaseModel):
-    """Canonical merged cloud state returned to the syncing device."""
+    """Canonical merged cloud state (or delta since `since`) returned to the syncing device."""
 
     server_time: datetime
     items: list[ItemResponse]
     deleted_item_ids: list[uuid.UUID]
+    deleted_items: list[SyncTombstonePayload] = Field(default_factory=list)
     completions: list[SyncCompletionPayload]

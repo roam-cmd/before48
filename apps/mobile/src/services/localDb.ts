@@ -778,22 +778,50 @@ export interface SyncCompletionSnapshot {
   completed_at: string;
 }
 
-export async function dbExportSyncSnapshot(): Promise<{
+export interface SyncTombstoneSnapshot {
+  id: string;
+  deleted_at: string;
+}
+
+export interface OfflineBackupPayload {
+  app: "before48";
+  version: 1;
+  exported_at: string;
+  items: ItemResponse[];
+  deleted_items: SyncTombstoneSnapshot[];
+  completions: SyncCompletionSnapshot[];
+}
+
+export async function dbExportSyncSnapshot(since?: string | null): Promise<{
+  since: string | null;
   items: ItemResponse[];
   deleted_item_ids: string[];
+  deleted_items: SyncTombstoneSnapshot[];
   completions: SyncCompletionSnapshot[];
 }> {
   const db = await getDb();
   const [itemRows, deletedRows, compRows] = await Promise.all([
-    db.getAllAsync<ItemRow>("SELECT * FROM captured_items WHERE deleted_at IS NULL"),
-    db.getAllAsync<{ id: string }>("SELECT id FROM deleted_items"),
-    db.getAllAsync<{ item_id: string; completed_date: string; completed_at: string }>(
-      "SELECT item_id, completed_date, completed_at FROM task_completions",
-    ),
+    since
+      ? db.getAllAsync<ItemRow>(
+          "SELECT * FROM captured_items WHERE deleted_at IS NULL AND updated_at >= ?",
+          since,
+        )
+      : db.getAllAsync<ItemRow>("SELECT * FROM captured_items WHERE deleted_at IS NULL"),
+    db.getAllAsync<SyncTombstoneSnapshot>("SELECT id, deleted_at FROM deleted_items"),
+    since
+      ? db.getAllAsync<{ item_id: string; completed_date: string; completed_at: string }>(
+          "SELECT item_id, completed_date, completed_at FROM task_completions WHERE completed_at >= ?",
+          since,
+        )
+      : db.getAllAsync<{ item_id: string; completed_date: string; completed_at: string }>(
+          "SELECT item_id, completed_date, completed_at FROM task_completions",
+        ),
   ]);
   return {
+    since: since ?? null,
     items: itemRows.map(rowToItemResponse),
     deleted_item_ids: deletedRows.map((r) => r.id),
+    deleted_items: deletedRows,
     completions: compRows,
   };
 }
@@ -803,25 +831,11 @@ export async function dbApplySyncSnapshot(
   deletedItemIds: string[],
   remoteCompletions: SyncCompletionSnapshot[],
   acknowledgedDeletedIds?: string[],
+  remoteTombstones?: SyncTombstoneSnapshot[],
 ): Promise<void> {
   const db = await getDb();
   const nowIso = new Date().toISOString();
   await db.withTransactionAsync(async () => {
-    for (const delId of deletedItemIds) {
-      await db.runAsync(
-        "UPDATE captured_items SET deleted_at = COALESCE(deleted_at, ?) WHERE id = ?",
-        nowIso,
-        delId,
-      );
-    }
-    if (acknowledgedDeletedIds) {
-      for (const ackId of acknowledgedDeletedIds) {
-        await db.runAsync("DELETE FROM deleted_items WHERE id = ?", ackId);
-      }
-    } else {
-      await db.runAsync("DELETE FROM deleted_items");
-    }
-
     const localMetaRows = await db.getAllAsync<{ id: string; updated_at: string }>(
       "SELECT id, updated_at FROM captured_items",
     );
@@ -831,6 +845,41 @@ export async function dbApplySyncSnapshot(
       if (!Number.isNaN(ms)) {
         localUpdatedMsById.set(row.id, ms);
       }
+    }
+
+    const tombstoneById = new Map<string, string>();
+    for (const delId of deletedItemIds) {
+      tombstoneById.set(delId, nowIso);
+    }
+    if (remoteTombstones) {
+      for (const tomb of remoteTombstones) {
+        tombstoneById.set(tomb.id, tomb.deleted_at);
+      }
+    }
+
+    for (const [delId, deletedAtIso] of tombstoneById.entries()) {
+      const localMs = localUpdatedMsById.get(delId);
+      const delMs = Date.parse(deletedAtIso);
+      // Do not let an older remote tombstone overwrite a newer local edit
+      if (localMs !== undefined && !Number.isNaN(delMs) && localMs > delMs) {
+        continue;
+      }
+      await db.runAsync(
+        "UPDATE captured_items SET deleted_at = COALESCE(deleted_at, ?), updated_at = ? WHERE id = ?",
+        deletedAtIso,
+        deletedAtIso,
+        delId,
+      );
+      if (!Number.isNaN(delMs)) {
+        localUpdatedMsById.set(delId, delMs);
+      }
+    }
+    if (acknowledgedDeletedIds) {
+      for (const ackId of acknowledgedDeletedIds) {
+        await db.runAsync("DELETE FROM deleted_items WHERE id = ?", ackId);
+      }
+    } else {
+      await db.runAsync("DELETE FROM deleted_items");
     }
 
     for (const item of remoteItems) {

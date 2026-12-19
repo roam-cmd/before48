@@ -735,3 +735,26 @@
 - `cd apps/api && uv run ruff check . && uv run pytest -v` — 0 errors, 29/29 passed
 - `cd apps/mobile && npm run typecheck && npm run lint && npm test` — 0 errors, 25/25 passed
 - `cd apps/mobile && npx expo export --platform android` — bundled cleanly (1544 modules)
+
+
+---
+
+## 2026-12-19 — Forgot Password OTP, Move to Today, Timestamped Tombstones, Delta Sync & Offline Backup
+
+### What Changed
+- **Forgot Password via Brevo 6-Digit OTP (`apps/api/` + `apps/mobile/`):**
+  - Added `reset_code_hash`, `reset_expires_at`, and `reset_sent_at` on `User` (`app/models/user.py`) and Alembic migration `0011_add_password_reset_fields.py`.
+  - Added `send_password_reset_email()` (`app/services/email_service.py`) and `POST /api/v1/auth/forgot-password` + `POST /api/v1/auth/reset-password` (`app/routers/auth.py`, `app/schemas/auth.py`).
+  - Added `requestPasswordResetOtp()` / `confirmPasswordReset()` (`syncService.ts`) and an inline **Forgot Password?** reset flow with 5-rule strength checklist and 60s resend cooldown in `SettingsScreen.tsx`.
+- **1-Tap "Move to Today" on Overdue One-Time Tasks (`TaskTimelineView.tsx`, `HomeScreen.tsx`):**
+  - Added a **Move to Today** pill next to the missed reason on overdue One-Time tasks while keeping the swipe-right **Confirm** gesture intact; preserves time-of-day, shifts duration/past deadlines, resyncs notifications/analytics, and supports Undo toast.
+- **Timestamped Deletion Tombstones & Incremental Delta Sync (`sync.py`, `localDb.ts`, `syncService.ts`):**
+  - Added `deleted_items: [{ id, deleted_at }]` alongside backwards-compatible `deleted_item_ids`; stale deletions older than an item's `updated_at` can no longer overwrite newer edits on either server or client.
+  - Added optional `since` parameter to `POST /api/v1/sync` and `dbExportSyncSnapshot(since)` so subsequent syncs only exchange changed rows and completions.
+- **Offline Backup Export / Import (`.json`) (`backupService.ts`, `SettingsScreen.tsx`):**
+  - Added OTA-friendly **Export `.json`** (using `expo-file-system` + `expo-sharing`) and **Import Backup** (paste-JSON merge modal reusing last-write-wins logic).
+
+### Verification
+- `cd apps/api && uv run ruff check . && uv run pytest -v` — 0 errors, 31/31 passed
+- `cd apps/mobile && npm run typecheck && npm run lint && npm test` — 0 errors, 25/25 passed
+- `cd apps/mobile && npx expo export --platform android` — bundled cleanly (1545 modules)

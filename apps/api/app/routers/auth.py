@@ -17,10 +17,12 @@ from app.models.user import User
 from app.schemas.auth import (
     AuthCredentialsRequest,
     AuthTokenResponse,
+    ForgotPasswordRequest,
     RegisterRequest,
     RegisterResponse,
     ResendVerificationRequest,
     ResendVerificationResponse,
+    ResetPasswordRequest,
     UserResponse,
     VerifyEmailRequest,
 )
@@ -30,6 +32,7 @@ from app.services.email_service import (
     generate_otp_code,
     hash_otp_code,
     is_brevo_configured,
+    send_password_reset_email,
     send_verification_email,
     verify_otp_hash,
 )
@@ -248,6 +251,92 @@ def login(
         session.commit()
         session.refresh(user)
 
+    token = create_access_token(user.id, user.email, settings)
+    return AuthTokenResponse(access_token=token, user=UserResponse.from_model(user))
+
+
+@router.post("/forgot-password", response_model=ResendVerificationResponse)
+def forgot_password(
+    payload: ForgotPasswordRequest,
+    session: Annotated[Session, Depends(get_session)],
+    settings: Annotated[Settings, Depends(get_settings)],
+) -> ResendVerificationResponse:
+    """Send a 6-digit password reset code via Brevo."""
+    email = _normalize_email(payload.email)
+    if not is_brevo_configured(settings):
+        raise HTTPException(
+            status_code=status.HTTP_503_SERVICE_UNAVAILABLE,
+            detail="Password reset requires Brevo email (BREVO_API_KEY) to be configured.",
+        )
+
+    user = session.exec(select(User).where(User.email == email)).first()
+    if user is None:
+        return ResendVerificationResponse(
+            email=email,
+            message=f"If an account exists for {email}, a 6-digit reset code was sent.",
+        )
+
+    now = datetime.now(UTC)
+    sent_at = _as_utc(user.reset_sent_at)
+    if sent_at is not None:
+        elapsed = (now - sent_at).total_seconds()
+        if elapsed < OTP_RESEND_COOLDOWN_SECONDS:
+            remaining = max(1, int(OTP_RESEND_COOLDOWN_SECONDS - elapsed))
+            raise HTTPException(
+                status_code=status.HTTP_429_TOO_MANY_REQUESTS,
+                detail=f"Please wait {remaining}s before requesting another reset code.",
+            )
+
+    code = generate_otp_code()
+    user.reset_code_hash = hash_otp_code(user.email, code, settings)
+    user.reset_expires_at = now + timedelta(minutes=OTP_TTL_MINUTES)
+    user.reset_sent_at = now
+    send_password_reset_email(user.email, code, settings)
+    session.add(user)
+    session.commit()
+    return ResendVerificationResponse(
+        email=user.email,
+        message=f"Sent a 6-digit password reset code to {user.email}.",
+    )
+
+
+@router.post("/reset-password", response_model=AuthTokenResponse)
+def reset_password(
+    payload: ResetPasswordRequest,
+    session: Annotated[Session, Depends(get_session)],
+    settings: Annotated[Settings, Depends(get_settings)],
+) -> AuthTokenResponse:
+    """Verify a 6-digit reset code, update password, and return a fresh Bearer JWT."""
+    email = _normalize_email(payload.email)
+    user = session.exec(select(User).where(User.email == email)).first()
+    if user is None:
+        raise HTTPException(
+            status_code=status.HTTP_404_NOT_FOUND,
+            detail="No account found for this email.",
+        )
+
+    now = datetime.now(UTC)
+    expires_at = _as_utc(user.reset_expires_at)
+    if not user.reset_code_hash or expires_at is None or now > expires_at:
+        raise HTTPException(
+            status_code=status.HTTP_400_BAD_REQUEST,
+            detail="Reset code expired. Request a new code to continue.",
+        )
+
+    if not verify_otp_hash(email, payload.code, user.reset_code_hash, settings):
+        raise HTTPException(
+            status_code=status.HTTP_400_BAD_REQUEST,
+            detail="Invalid 6-digit reset code.",
+        )
+
+    user.password_hash = hash_password(payload.new_password)
+    user.email_verified = True
+    user.reset_code_hash = None
+    user.reset_expires_at = None
+    user.reset_sent_at = None
+    session.add(user)
+    session.commit()
+    session.refresh(user)
     token = create_access_token(user.id, user.email, settings)
     return AuthTokenResponse(access_token=token, user=UserResponse.from_model(user))
 

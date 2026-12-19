@@ -80,6 +80,7 @@ import type {
   ItemResponse,
   ProviderFailureDetail,
 } from "../types/api";
+import { formatLocalIsoWithOffset } from "../utils/dateUtils";
 import {
   buildMarkedDates,
   buildTaskDaySummaries,
@@ -593,6 +594,87 @@ export function HomeScreen({ navigation }: Props): React.JSX.Element {
         });
       },
     });
+  }, []);
+
+  const handleMoveToToday = useCallback(async (item: ItemResponse) => {
+    const now = new Date();
+    const moveDate = (iso: string | null, allDay: boolean): string => {
+      const next = new Date(now.getFullYear(), now.getMonth(), now.getDate(), 9, 0, 0, 0);
+      if (iso && !allDay) {
+        const parsed = new Date(iso);
+        if (!Number.isNaN(parsed.getTime())) {
+          next.setHours(parsed.getHours(), parsed.getMinutes(), 0, 0);
+        }
+      }
+      return formatLocalIsoWithOffset(next);
+    };
+
+    const prevStart = item.event_start;
+    const prevEnd = item.event_end;
+    const prevDeadline = item.deadline_at;
+
+    const newStart = moveDate(item.event_start, item.is_all_day);
+    let newEnd: string | null = item.event_end;
+    if (item.event_start && item.event_end) {
+      const startMs = Date.parse(item.event_start);
+      const endMs = Date.parse(item.event_end);
+      if (!Number.isNaN(startMs) && !Number.isNaN(endMs) && endMs > startMs) {
+        const durationMs = endMs - startMs;
+        newEnd = formatLocalIsoWithOffset(new Date(Date.parse(newStart) + durationMs));
+      }
+    }
+    const newDeadline =
+      item.deadline_at && Date.parse(item.deadline_at) < now.getTime()
+        ? formatLocalIsoWithOffset(
+            new Date(now.getFullYear(), now.getMonth(), now.getDate(), 23, 59, 0, 0),
+          )
+        : item.deadline_at;
+
+    try {
+      const updated = await updateItem(item.id, {
+        event_start: newStart,
+        event_end: newEnd,
+        deadline_at: newDeadline,
+      });
+      await syncItemNotification(updated);
+      setItems((prev) => {
+        const next = prev.map((entry) => (entry.id === updated.id ? updated : entry));
+        void syncSummaryReminders(next);
+        return next;
+      });
+      void getAnalytics()
+        .then((refreshed) => setAnalytics(refreshed))
+        .catch(() => undefined);
+      setToast({
+        message: `Moved "${item.title}" to Today`,
+        icon: "today-outline",
+        actionLabel: "Undo",
+        onAction: () => {
+          void updateItem(item.id, {
+            event_start: prevStart,
+            event_end: prevEnd,
+            deadline_at: prevDeadline,
+          })
+            .then((reverted) => {
+              setItems((prev) => prev.map((e) => (e.id === reverted.id ? reverted : e)));
+              void syncItemNotification(reverted);
+              void getAnalytics()
+                .then((r) => setAnalytics(r))
+                .catch(() => undefined);
+            })
+            .catch(() => undefined);
+        },
+      });
+    } catch (err) {
+      setDialog({
+        title: "Update Failed",
+        message: err instanceof Error ? err.message : "Could not reschedule task.",
+        tone: "warning",
+        confirmLabel: "OK",
+        cancelLabel: null,
+        onConfirm: () => setDialog(null),
+      });
+    }
   }, []);
 
   const handleToggleCompleted = useCallback(async (item: ItemResponse, nextCompleted: boolean) => {
@@ -1356,6 +1438,7 @@ export function HomeScreen({ navigation }: Props): React.JSX.Element {
                 }
                 onToggleCompleted={(item, nextVal) => void handleToggleCompleted(item, nextVal)}
                 onAcknowledgeMissed={handleAcknowledgeMissed}
+                onMoveToToday={(item) => void handleMoveToToday(item)}
                 onStartTimer={(task) => setTimerTask(task)}
                 onClearDone={(doneItems) => confirmClearDoneTasks(doneItems)}
               />

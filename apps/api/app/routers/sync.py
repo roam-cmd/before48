@@ -11,7 +11,12 @@ from app.models.completion import TaskCompletion
 from app.models.item import CapturedItem
 from app.models.user import User
 from app.schemas.item import ItemResponse
-from app.schemas.sync import SyncCompletionPayload, SyncRequest, SyncResponse
+from app.schemas.sync import (
+    SyncCompletionPayload,
+    SyncRequest,
+    SyncResponse,
+    SyncTombstonePayload,
+)
 
 router = APIRouter(prefix="/api/v1/sync", tags=["sync"])
 
@@ -40,20 +45,41 @@ def sync_account_data(
     )
     by_id: dict[uuid.UUID, CapturedItem] = {row.id: row for row in existing_rows}
 
-    # 1. Apply incoming tombstones (soft-delete; keep TaskCompletion history for analytics)
-    deleted_set = set(payload.deleted_item_ids)
-    for del_id in deleted_set:
+    # 1. Apply incoming tombstones using deleted_at timestamp vs updated_at (conflict-safe)
+    incoming_tombstones: dict[uuid.UUID, datetime] = {}
+    for del_id in payload.deleted_item_ids:
+        incoming_tombstones[del_id] = now
+    for tomb in payload.deleted_items:
+        tomb_ts = _as_utc(tomb.deleted_at) or now
+        prev_ts = incoming_tombstones.get(tomb.id)
+        if prev_ts is None or tomb_ts > prev_ts:
+            incoming_tombstones[tomb.id] = tomb_ts
+
+    applied_delete_ids: set[uuid.UUID] = set()
+    for del_id, tomb_ts in incoming_tombstones.items():
         existing = by_id.get(del_id)
-        if existing is not None and existing.deleted_at is None:
-            existing.deleted_at = now
-            existing.updated_at = now
+        if existing is None:
+            continue
+        existing_updated = _as_utc(existing.updated_at) or datetime.min.replace(tzinfo=UTC)
+        # Do not let a stale delete override a newer edit on another device
+        if existing.deleted_at is None and tomb_ts >= existing_updated:
+            existing.deleted_at = tomb_ts
+            existing.updated_at = tomb_ts
             session.add(existing)
+            applied_delete_ids.add(del_id)
+        elif existing.deleted_at is not None:
+            existing_del = _as_utc(existing.deleted_at) or existing_updated
+            if tomb_ts > existing_del:
+                existing.deleted_at = tomb_ts
+                session.add(existing)
+            applied_delete_ids.add(del_id)
 
     # 2. Upsert incoming items using updated_at last-write-wins
     for incoming in payload.items:
-        if incoming.id in deleted_set:
-            continue
         inc_updated = _as_utc(incoming.updated_at) or now
+        tomb_ts = incoming_tombstones.get(incoming.id)
+        if tomb_ts is not None and tomb_ts >= inc_updated:
+            continue
         inc_created = _as_utc(incoming.created_at) or now
         existing = by_id.get(incoming.id)
         if existing is None:
@@ -128,7 +154,7 @@ def sync_account_data(
     tombstone_ids = {row.id for row in by_id.values() if row.deleted_at is not None}
 
     for inc_comp in payload.completions:
-        if inc_comp.item_id in tombstone_ids or inc_comp.item_id in deleted_set:
+        if inc_comp.item_id in tombstone_ids or inc_comp.item_id in applied_delete_ids:
             continue
         key = (inc_comp.item_id, inc_comp.completed_date)
         if key not in comp_keys:
@@ -145,14 +171,27 @@ def sync_account_data(
 
     session.commit()
 
-    # Reload canonical non-deleted items and completions
+    # Reload canonical items & completions (filtered to delta when `since` is provided)
+    since_utc = _as_utc(payload.since)
     all_rows = list(
         session.exec(select(CapturedItem).where(CapturedItem.user_id == user_id)).all()
     )
-    active_items = [
-        ItemResponse.from_model(r) for r in all_rows if r.deleted_at is None
-    ]
-    deleted_ids = [r.id for r in all_rows if r.deleted_at is not None]
+    active_items: list[ItemResponse] = []
+    deleted_tombstones: list[SyncTombstonePayload] = []
+    deleted_ids: list[uuid.UUID] = []
+    for r in all_rows:
+        row_updated = _as_utc(r.updated_at) or now
+        if r.deleted_at is None:
+            if since_utc is None or row_updated >= since_utc:
+                active_items.append(ItemResponse.from_model(r))
+        else:
+            row_deleted = _as_utc(r.deleted_at) or row_updated
+            if since_utc is None or row_deleted >= since_utc or r.id in applied_delete_ids:
+                deleted_ids.append(r.id)
+                deleted_tombstones.append(
+                    SyncTombstonePayload(id=r.id, deleted_at=row_deleted)
+                )
+
     final_comps = [
         SyncCompletionPayload(
             item_id=c.item_id,
@@ -160,11 +199,13 @@ def sync_account_data(
             completed_at=_as_utc(c.completed_at) or now,
         )
         for c in existing_comps
+        if since_utc is None or (_as_utc(c.completed_at) or now) >= since_utc
     ]
 
     return SyncResponse(
         server_time=now,
         items=active_items,
         deleted_item_ids=deleted_ids,
+        deleted_items=deleted_tombstones,
         completions=final_comps,
     )

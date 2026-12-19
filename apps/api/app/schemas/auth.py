@@ -103,3 +103,26 @@ class ResendVerificationResponse(BaseModel):
 
     email: str
     message: str
+
+
+class ForgotPasswordRequest(BaseModel):
+    """Email payload to request a 6-digit password reset code."""
+
+    model_config = ConfigDict(extra="forbid")
+
+    email: str = Field(min_length=3, max_length=255)
+
+
+class ResetPasswordRequest(BaseModel):
+    """Payload to reset password using a 6-digit email OTP."""
+
+    model_config = ConfigDict(extra="forbid")
+
+    email: str = Field(min_length=3, max_length=255)
+    code: str = Field(min_length=6, max_length=6, pattern=r"^\d{6}$")
+    new_password: str = Field(min_length=8, max_length=128)
+
+    @field_validator("new_password")
+    @classmethod
+    def validate_new_password_strength(cls, value: str) -> str:
+        return RegisterRequest.validate_password_strength(value)

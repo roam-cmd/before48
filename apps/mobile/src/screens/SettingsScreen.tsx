@@ -4,6 +4,7 @@ import React, { useEffect, useMemo, useRef, useState } from "react";
 import {
   ActivityIndicator,
   KeyboardAvoidingView,
+  Modal,
   Platform,
   Pressable,
   ScrollView,
@@ -22,6 +23,10 @@ import {
 import { ConfirmModal, type ConfirmModalTone } from "../components/ConfirmModal";
 import { ToastBanner, type ToastState } from "../components/ToastBanner";
 import type { RootStackParamList } from "../navigation/types";
+import {
+  exportOfflineBackup,
+  importOfflineBackup,
+} from "../services/backupService";
 import type { DeletedItemRecord } from "../services/localDb";
 import {
   testVisionApiKeys,
@@ -41,9 +46,11 @@ import {
   setTutorialCompleted,
 } from "../services/secureStorage";
 import {
+  confirmPasswordReset,
   loginCloudAccount,
   logoutCloudAccount,
   registerCloudAccount,
+  requestPasswordResetOtp,
   resendCloudVerificationOtp,
   syncCloudNow,
   verifyCloudEmailOtp,
@@ -90,6 +97,15 @@ export function SettingsScreen({ navigation }: Props): React.JSX.Element {
   const [otpCode, setOtpCode] = useState<string>("");
   const [resendingOtp, setResendingOtp] = useState<boolean>(false);
   const [resendCooldown, setResendCooldown] = useState<number>(0);
+  const [resetMode, setResetMode] = useState<"none" | "request" | "confirm">("none");
+  const [resetCode, setResetCode] = useState<string>("");
+  const [resetNewPassword, setResetNewPassword] = useState<string>("");
+  const [resetConfirmPassword, setResetConfirmPassword] = useState<string>("");
+  const [resettingBusy, setResettingBusy] = useState<boolean>(false);
+  const [exportingBackup, setExportingBackup] = useState<boolean>(false);
+  const [importModalOpen, setImportModalOpen] = useState<boolean>(false);
+  const [importJsonText, setImportJsonText] = useState<string>("");
+  const [importingBackup, setImportingBackup] = useState<boolean>(false);
   const [syncingNow, setSyncingNow] = useState<boolean>(false);
   const [deletedItems, setDeletedItems] = useState<DeletedItemRecord[]>([]);
   const [showDeletedList, setShowDeletedList] = useState<boolean>(false);
@@ -501,6 +517,167 @@ export function SettingsScreen({ navigation }: Props): React.JSX.Element {
     }
   };
 
+  const handleRequestResetOtp = async () => {
+    const trimmedEmail = authEmail.trim();
+    if (!trimmedEmail || !trimmedEmail.includes("@")) {
+      setDialog({
+        title: "Invalid Email",
+        message: "Enter the email address for your Cloud Sync account.",
+        tone: "warning",
+        confirmLabel: "OK",
+        cancelLabel: null,
+        onConfirm: () => setDialog(null),
+      });
+      return;
+    }
+    setResettingBusy(true);
+    try {
+      const res = await requestPasswordResetOtp(syncServerUrl, trimmedEmail);
+      setResetMode("confirm");
+      setResetCode("");
+      setResendCooldown(60);
+      setToast({ message: res.message, icon: "mail-outline" });
+    } catch (err) {
+      setDialog({
+        title: "Reset Code Failed",
+        message: err instanceof Error ? err.message : "Could not send password reset code.",
+        tone: "warning",
+        confirmLabel: "OK",
+        cancelLabel: null,
+        onConfirm: () => setDialog(null),
+      });
+    } finally {
+      setResettingBusy(false);
+    }
+  };
+
+  const handleConfirmResetPassword = async () => {
+    const cleanedCode = resetCode.replace(/\D/g, "");
+    if (cleanedCode.length !== 6) {
+      setDialog({
+        title: "Invalid Code",
+        message: "Enter the 6-digit password reset code from your email.",
+        tone: "warning",
+        confirmLabel: "OK",
+        cancelLabel: null,
+        onConfirm: () => setDialog(null),
+      });
+      return;
+    }
+    const pwCheck = evaluatePasswordStrength(resetNewPassword);
+    if (!pwCheck.isValid) {
+      setDialog({
+        title: "Weak Password",
+        message: `Password must include ${pwCheck.missingRequirements.join(", ")}.`,
+        tone: "warning",
+        confirmLabel: "OK",
+        cancelLabel: null,
+        onConfirm: () => setDialog(null),
+      });
+      return;
+    }
+    if (resetNewPassword !== resetConfirmPassword) {
+      setDialog({
+        title: "Passwords Don't Match",
+        message: "Please make sure your new password and confirmation match.",
+        tone: "warning",
+        confirmLabel: "OK",
+        cancelLabel: null,
+        onConfirm: () => setDialog(null),
+      });
+      return;
+    }
+    setResettingBusy(true);
+    try {
+      const result = await confirmPasswordReset(
+        syncServerUrl,
+        authEmail.trim(),
+        cleanedCode,
+        resetNewPassword,
+      );
+      setCloudSession(result.session);
+      setResetMode("none");
+      setResetCode("");
+      setResetNewPassword("");
+      setResetConfirmPassword("");
+      setAuthPassword("");
+      setToast({
+        message: `Password reset & synced ${result.syncedItems} ${result.syncedItems === 1 ? "item" : "items"}!`,
+        icon: "checkmark-circle",
+      });
+    } catch (err) {
+      setDialog({
+        title: "Reset Failed",
+        message: err instanceof Error ? err.message : "Could not reset password.",
+        tone: "warning",
+        confirmLabel: "OK",
+        cancelLabel: null,
+        onConfirm: () => setDialog(null),
+      });
+    } finally {
+      setResettingBusy(false);
+    }
+  };
+
+  const handleExportBackup = async () => {
+    setExportingBackup(true);
+    try {
+      const res = await exportOfflineBackup();
+      setToast({
+        message: `Exported ${res.itemCount} items & ${res.completionCount} logs.`,
+        icon: "download-outline",
+      });
+    } catch (err) {
+      setDialog({
+        title: "Export Failed",
+        message: err instanceof Error ? err.message : "Could not export backup.",
+        tone: "warning",
+        confirmLabel: "OK",
+        cancelLabel: null,
+        onConfirm: () => setDialog(null),
+      });
+    } finally {
+      setExportingBackup(false);
+    }
+  };
+
+  const handleImportBackup = async () => {
+    if (!importJsonText.trim()) {
+      setDialog({
+        title: "Empty Backup",
+        message: "Paste the JSON contents of your Before48 backup file first.",
+        tone: "warning",
+        confirmLabel: "OK",
+        cancelLabel: null,
+        onConfirm: () => setDialog(null),
+      });
+      return;
+    }
+    setImportingBackup(true);
+    try {
+      const res = await importOfflineBackup(importJsonText);
+      const refreshedDeleted = await listDeletedItems();
+      setDeletedItems(refreshedDeleted);
+      setImportModalOpen(false);
+      setImportJsonText("");
+      setToast({
+        message: `Imported ${res.itemCount} items & ${res.completionCount} logs!`,
+        icon: "checkmark-circle",
+      });
+    } catch (err) {
+      setDialog({
+        title: "Import Failed",
+        message: err instanceof Error ? err.message : "Could not import backup.",
+        tone: "warning",
+        confirmLabel: "OK",
+        cancelLabel: null,
+        onConfirm: () => setDialog(null),
+      });
+    } finally {
+      setImportingBackup(false);
+    }
+  };
+
   const handleManualSync = async () => {
     setSyncingNow(true);
     try {
@@ -881,6 +1058,155 @@ export function SettingsScreen({ navigation }: Props): React.JSX.Element {
                 <Text style={styles.advancedToggleText}>← Back / Change Email</Text>
               </Pressable>
             </>
+          ) : resetMode !== "none" ? (
+            <>
+              <Text style={styles.infoText}>Reset Password</Text>
+              {resetMode === "request" ? (
+                <>
+                  <Text style={styles.helperText}>
+                    Enter your Cloud Sync email. We&apos;ll send a 6-digit reset code via Brevo.
+                  </Text>
+                  <Text style={styles.label}>Email</Text>
+                  <TextInput
+                    style={styles.input}
+                    value={authEmail}
+                    onChangeText={setAuthEmail}
+                    placeholder="you@example.com"
+                    placeholderTextColor="#9C8F7A"
+                    autoCapitalize="none"
+                    autoCorrect={false}
+                    keyboardType="email-address"
+                  />
+                  <Pressable
+                    style={[styles.enableBtn, resettingBusy && styles.btnDisabled]}
+                    onPress={() => void handleRequestResetOtp()}
+                    disabled={resettingBusy}
+                  >
+                    <Text style={styles.enableBtnText}>
+                      {resettingBusy ? "Sending Code..." : "Send Reset Code"}
+                    </Text>
+                  </Pressable>
+                </>
+              ) : (
+                <>
+                  <Text style={styles.helperText}>
+                    Enter the 6-digit code sent to {authEmail.trim()} and choose a new password.
+                  </Text>
+                  <Text style={styles.label}>6-Digit Reset Code</Text>
+                  <TextInput
+                    style={[styles.input, styles.otpInput]}
+                    value={resetCode}
+                    onChangeText={(text) => setResetCode(text.replace(/\D/g, "").slice(0, 6))}
+                    placeholder="123456"
+                    placeholderTextColor="#9C8F7A"
+                    keyboardType="number-pad"
+                    maxLength={6}
+                  />
+                  <View style={styles.passwordLabelRow}>
+                    <Text style={styles.label}>New Password</Text>
+                    <Pressable onPress={() => setShowAuthPassword((prev) => !prev)}>
+                      <Text style={styles.passwordToggleLink}>
+                        {showAuthPassword ? "Hide" : "Show"}
+                      </Text>
+                    </Pressable>
+                  </View>
+                  <TextInput
+                    style={styles.input}
+                    value={resetNewPassword}
+                    onChangeText={setResetNewPassword}
+                    placeholder="••••••••"
+                    placeholderTextColor="#9C8F7A"
+                    secureTextEntry={!showAuthPassword}
+                    autoCapitalize="none"
+                    autoCorrect={false}
+                  />
+                  {(() => {
+                    const strength = evaluatePasswordStrength(resetNewPassword);
+                    const checks = [
+                      { label: "8+ chars", ok: strength.minLength },
+                      { label: "Uppercase (A-Z)", ok: strength.hasUpper },
+                      { label: "Lowercase (a-z)", ok: strength.hasLower },
+                      { label: "Number (0-9)", ok: strength.hasDigit },
+                      { label: "Special (!@#...)", ok: strength.hasSpecial },
+                    ];
+                    return (
+                      <View style={styles.pwChecklist}>
+                        {checks.map((item) => (
+                          <View
+                            key={item.label}
+                            style={[styles.pwChip, item.ok && styles.pwChipOk]}
+                          >
+                            <Text style={[styles.pwChipText, item.ok && styles.pwChipTextOk]}>
+                              {item.ok ? "✓" : "•"} {item.label}
+                            </Text>
+                          </View>
+                        ))}
+                      </View>
+                    );
+                  })()}
+                  <Text style={styles.label}>Confirm New Password</Text>
+                  <TextInput
+                    style={styles.input}
+                    value={resetConfirmPassword}
+                    onChangeText={setResetConfirmPassword}
+                    placeholder="Re-enter new password"
+                    placeholderTextColor="#9C8F7A"
+                    secureTextEntry={!showAuthPassword}
+                    autoCapitalize="none"
+                    autoCorrect={false}
+                  />
+                  <View style={styles.cloudActionRow}>
+                    <Pressable
+                      style={[
+                        styles.primaryBtn,
+                        styles.flexBtn,
+                        resettingBusy && styles.btnDisabled,
+                      ]}
+                      onPress={() => void handleConfirmResetPassword()}
+                      disabled={resettingBusy}
+                    >
+                      <Text
+                        style={styles.primaryBtnText}
+                        numberOfLines={1}
+                        adjustsFontSizeToFit
+                        minimumFontScale={0.82}
+                      >
+                        {resettingBusy ? "Resetting..." : "Reset & Sign In"}
+                      </Text>
+                    </Pressable>
+                    <Pressable
+                      style={[
+                        styles.secondaryBtn,
+                        styles.flexBtn,
+                        (resettingBusy || resendCooldown > 0) && styles.btnDisabled,
+                      ]}
+                      onPress={() => void handleRequestResetOtp()}
+                      disabled={resettingBusy || resendCooldown > 0}
+                    >
+                      <Text
+                        style={styles.secondaryBtnText}
+                        numberOfLines={1}
+                        adjustsFontSizeToFit
+                        minimumFontScale={0.82}
+                      >
+                        {resendCooldown > 0 ? `Resend (${resendCooldown}s)` : "Resend Code"}
+                      </Text>
+                    </Pressable>
+                  </View>
+                </>
+              )}
+              <Pressable
+                style={styles.advancedToggleBtn}
+                onPress={() => {
+                  setResetMode("none");
+                  setResetCode("");
+                  setResetNewPassword("");
+                  setResetConfirmPassword("");
+                }}
+              >
+                <Text style={styles.advancedToggleText}>← Back to Sign In</Text>
+              </Pressable>
+            </>
           ) : (
             <>
               <Text style={styles.helperText}>
@@ -1040,6 +1366,14 @@ export function SettingsScreen({ navigation }: Props): React.JSX.Element {
                       : "Sign In & Sync"}
                 </Text>
               </Pressable>
+              {authMode === "login" ? (
+                <Pressable
+                  style={styles.advancedToggleBtn}
+                  onPress={() => setResetMode("request")}
+                >
+                  <Text style={styles.advancedToggleText}>Forgot Password?</Text>
+                </Pressable>
+              ) : null}
             </>
           )}
         </View>
@@ -1130,6 +1464,43 @@ export function SettingsScreen({ navigation }: Props): React.JSX.Element {
           )}
         </View>
 
+        <Text style={styles.sectionTitle}>Offline Backup (JSON)</Text>
+        <View style={styles.infoBox}>
+          <Text style={styles.helperText}>
+            Export all events, tasks, bills, and completion history as a portable .json file, or
+            paste a previous backup to merge it safely onto this phone.
+          </Text>
+          <View style={styles.cloudActionRow}>
+            <Pressable
+              style={[styles.primaryBtn, styles.flexBtn, exportingBackup && styles.btnDisabled]}
+              onPress={() => void handleExportBackup()}
+              disabled={exportingBackup}
+            >
+              <Text
+                style={styles.primaryBtnText}
+                numberOfLines={1}
+                adjustsFontSizeToFit
+                minimumFontScale={0.82}
+              >
+                {exportingBackup ? "Exporting..." : "Export .json"}
+              </Text>
+            </Pressable>
+            <Pressable
+              style={[styles.secondaryBtn, styles.flexBtn]}
+              onPress={() => setImportModalOpen(true)}
+            >
+              <Text
+                style={styles.secondaryBtnText}
+                numberOfLines={1}
+                adjustsFontSizeToFit
+                minimumFontScale={0.82}
+              >
+                Import Backup
+              </Text>
+            </Pressable>
+          </View>
+        </View>
+
         <Text style={styles.sectionTitle}>Alerts &amp; Reminders</Text>
         <View style={styles.infoBox}>
           <Text style={styles.infoText}>
@@ -1180,6 +1551,64 @@ export function SettingsScreen({ navigation }: Props): React.JSX.Element {
           }
         }}
       />
+
+      <Modal
+        visible={importModalOpen}
+        transparent
+        statusBarTranslucent
+        animationType="fade"
+        onRequestClose={() => {
+          if (!importingBackup) {
+            setImportModalOpen(false);
+          }
+        }}
+      >
+        <Pressable
+          style={styles.backupBackdrop}
+          onPress={() => {
+            if (!importingBackup) {
+              setImportModalOpen(false);
+            }
+          }}
+        >
+          <Pressable style={styles.backupCard} onPress={() => undefined}>
+            <Text style={styles.infoText}>Import Before48 Backup</Text>
+            <Text style={styles.helperText}>
+              Open your exported .json file, copy all text, and paste it below. Existing newer items
+              will not be overwritten.
+            </Text>
+            <TextInput
+              style={[styles.input, styles.backupInput]}
+              value={importJsonText}
+              onChangeText={setImportJsonText}
+              placeholder='{"app":"before48","version":1,"items":[...]}'
+              placeholderTextColor="#9C8F7A"
+              multiline
+              autoCapitalize="none"
+              autoCorrect={false}
+              textAlignVertical="top"
+            />
+            <View style={styles.cloudActionRow}>
+              <Pressable
+                style={[styles.secondaryBtn, styles.flexBtn]}
+                onPress={() => setImportModalOpen(false)}
+                disabled={importingBackup}
+              >
+                <Text style={styles.secondaryBtnText}>Cancel</Text>
+              </Pressable>
+              <Pressable
+                style={[styles.primaryBtn, styles.flexBtn, importingBackup && styles.btnDisabled]}
+                onPress={() => void handleImportBackup()}
+                disabled={importingBackup}
+              >
+                <Text style={styles.primaryBtnText}>
+                  {importingBackup ? "Importing..." : "Import & Merge"}
+                </Text>
+              </Pressable>
+            </View>
+          </Pressable>
+        </Pressable>
+      </Modal>
 
       <ToastBanner toast={toast} onDismiss={() => setToast(null)} bottomOffset={24} />
     </SafeAreaView>
@@ -1525,5 +1954,24 @@ const styles = StyleSheet.create({
     fontSize: 20,
     fontWeight: "800",
     letterSpacing: 6,
+  },
+  backupBackdrop: {
+    flex: 1,
+    backgroundColor: "rgba(0, 0, 0, 0.80)",
+    justifyContent: "center",
+    paddingHorizontal: 18,
+  },
+  backupCard: {
+    backgroundColor: "#1F150C",
+    borderRadius: 18,
+    borderWidth: 1,
+    borderColor: "#3A2817",
+    padding: 16,
+    gap: 10,
+  },
+  backupInput: {
+    minHeight: 160,
+    maxHeight: 260,
+    fontSize: 12,
   },
 });

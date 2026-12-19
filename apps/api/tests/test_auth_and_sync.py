@@ -251,3 +251,151 @@ async def test_email_verification_with_brevo_otp(
             json={"email": "verifyuser@example.com", "password": STRONG_PASSWORD},
         )
         assert dup_after.status_code == 409
+
+
+async def test_forgot_and_reset_password_with_brevo_otp(
+    test_app: FastAPI, test_settings: Settings, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    reset_codes: list[tuple[str, str]] = []
+    monkeypatch.setattr(test_settings, "brevo_api_key", SecretStr("test-brevo-key"))
+    monkeypatch.setattr(test_settings, "brevo_sender_email", "noreply@before48.test")
+
+    def fake_verify_send(recipient_email: str, code: str, _settings: object) -> None:
+        pass
+
+    def fake_reset_send(recipient_email: str, code: str, _settings: object) -> None:
+        reset_codes.append((recipient_email, code))
+
+    monkeypatch.setattr("app.routers.auth.send_verification_email", fake_verify_send)
+    monkeypatch.setattr("app.routers.auth.send_password_reset_email", fake_reset_send)
+
+    async with httpx.AsyncClient(
+        transport=httpx.ASGITransport(app=test_app), base_url="http://test"
+    ) as client:
+        # Register & bypass OTP via direct verify? Instead disable brevo briefly to register
+        monkeypatch.setattr(test_settings, "brevo_api_key", None)
+        reg = await client.post(
+            "/api/v1/auth/register",
+            json={"email": "resetme@example.com", "password": STRONG_PASSWORD},
+        )
+        assert reg.status_code == 201
+
+        # Re-enable brevo for forgot-password
+        monkeypatch.setattr(test_settings, "brevo_api_key", SecretStr("test-brevo-key"))
+        fp = await client.post(
+            "/api/v1/auth/forgot-password",
+            json={"email": "resetme@example.com"},
+        )
+        assert fp.status_code == 200
+        assert len(reset_codes) == 1
+        _, otp_code = reset_codes[0]
+
+        new_pw = "BrandNewPass2@"
+        bad_code = "000000" if otp_code != "000000" else "111111"
+        bad_reset = await client.post(
+            "/api/v1/auth/reset-password",
+            json={"email": "resetme@example.com", "code": bad_code, "new_password": new_pw},
+        )
+        assert bad_reset.status_code == 400
+
+        ok_reset = await client.post(
+            "/api/v1/auth/reset-password",
+            json={"email": "resetme@example.com", "code": otp_code, "new_password": new_pw},
+        )
+        assert ok_reset.status_code == 200
+        assert ok_reset.json()["access_token"].count(".") == 2
+
+        old_login = await client.post(
+            "/api/v1/auth/login",
+            json={"email": "resetme@example.com", "password": STRONG_PASSWORD},
+        )
+        assert old_login.status_code == 401
+        new_login = await client.post(
+            "/api/v1/auth/login",
+            json={"email": "resetme@example.com", "password": new_pw},
+        )
+        assert new_login.status_code == 200
+
+
+async def test_timestamped_tombstones_and_delta_sync(test_app: FastAPI) -> None:
+    async with httpx.AsyncClient(
+        transport=httpx.ASGITransport(app=test_app), base_url="http://test"
+    ) as client:
+        reg = await client.post(
+            "/api/v1/auth/register",
+            json={"email": "deltasync@example.com", "password": STRONG_PASSWORD},
+        )
+        assert reg.status_code == 201
+        headers = {"Authorization": f"Bearer {reg.json()['access_token']}"}
+
+        item_id = str(uuid.uuid4())
+        t_old = datetime.now(UTC) - timedelta(minutes=20)
+        t_edit = datetime.now(UTC) - timedelta(minutes=5)
+        t_future_del = datetime.now(UTC) - timedelta(minutes=1)
+
+        # Create item at t_edit
+        s1 = await client.post(
+            "/api/v1/sync",
+            headers=headers,
+            json={
+                "items": [
+                    {
+                        "id": item_id,
+                        "item_type": "task",
+                        "title": "Edited Newer Task",
+                        "timezone": "Asia/Singapore",
+                        "is_all_day": True,
+                        "event_start": t_old.isoformat(),
+                        "repeat_frequency": "none",
+                        "repeat_interval": 1,
+                        "is_completed": False,
+                        "created_at": t_old.isoformat(),
+                        "updated_at": t_edit.isoformat(),
+                    }
+                ],
+                "deleted_items": [],
+                "deleted_item_ids": [],
+                "completions": [],
+            },
+        )
+        assert s1.status_code == 200
+        since_after_create = s1.json()["server_time"]
+
+        # Stale tombstone (older than t_edit) must NOT delete the item
+        s_stale = await client.post(
+            "/api/v1/sync",
+            headers=headers,
+            json={
+                "since": since_after_create,
+                "items": [],
+                "deleted_items": [{"id": item_id, "deleted_at": t_old.isoformat()}],
+                "deleted_item_ids": [],
+                "completions": [],
+            },
+        )
+        assert s_stale.status_code == 200
+        assert s_stale.json()["items"] == []  # delta has no changes since t_edit
+        assert s_stale.json()["deleted_items"] == []
+
+        # Full sync confirms item is still alive
+        s_full = await client.post(
+            "/api/v1/sync",
+            headers=headers,
+            json={"items": [], "deleted_items": [], "deleted_item_ids": [], "completions": []},
+        )
+        assert len(s_full.json()["items"]) == 1
+
+        # Newer tombstone (after t_edit) deletes it and appears in delta
+        s_del = await client.post(
+            "/api/v1/sync",
+            headers=headers,
+            json={
+                "since": since_after_create,
+                "items": [],
+                "deleted_items": [{"id": item_id, "deleted_at": t_future_del.isoformat()}],
+                "deleted_item_ids": [],
+                "completions": [],
+            },
+        )
+        assert s_del.status_code == 200
+        assert any(d["id"] == item_id for d in s_del.json()["deleted_items"])
