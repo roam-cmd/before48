@@ -635,11 +635,18 @@ export async function dbUpdateItem(
     updated.is_completed !== current.is_completed
   ) {
     const todayYmd = toLocalDateKey(new Date());
-    let completionYmd = todayYmd;
+    let newCompletionYmd = todayYmd;
     if (updated.item_type === "event" && updated.event_start) {
       const parsedStart = new Date(updated.event_start);
       if (!Number.isNaN(parsedStart.getTime())) {
-        completionYmd = toLocalDateKey(parsedStart);
+        newCompletionYmd = toLocalDateKey(parsedStart);
+      }
+    }
+    let prevCompletionYmd = todayYmd;
+    if (current.item_type === "event" && current.event_start) {
+      const parsedPrev = new Date(current.event_start);
+      if (!Number.isNaN(parsedPrev.getTime())) {
+        prevCompletionYmd = toLocalDateKey(parsedPrev);
       }
     }
     if (updated.is_completed) {
@@ -647,7 +654,7 @@ export async function dbUpdateItem(
         "INSERT OR IGNORE INTO task_completions (id, item_id, completed_date, completed_at) VALUES (?, ?, ?, ?)",
         Crypto.randomUUID(),
         updated.id,
-        completionYmd,
+        newCompletionYmd,
         updated.updated_at,
       );
     } else {
@@ -657,7 +664,35 @@ export async function dbUpdateItem(
         await db.runAsync(
           "DELETE FROM task_completions WHERE item_id = ? AND completed_date = ?",
           updated.id,
-          completionYmd,
+          prevCompletionYmd,
+        );
+      }
+    }
+  } else if (
+    updated.item_type === "event" &&
+    current.item_type === "event" &&
+    updated.is_completed &&
+    current.event_start !== updated.event_start &&
+    current.event_start &&
+    updated.event_start
+  ) {
+    const oldDate = new Date(current.event_start);
+    const newDate = new Date(updated.event_start);
+    if (!Number.isNaN(oldDate.getTime()) && !Number.isNaN(newDate.getTime())) {
+      const oldYmd = toLocalDateKey(oldDate);
+      const newYmd = toLocalDateKey(newDate);
+      if (oldYmd !== newYmd) {
+        await db.runAsync(
+          "DELETE FROM task_completions WHERE item_id = ? AND completed_date = ?",
+          updated.id,
+          oldYmd,
+        );
+        await db.runAsync(
+          "INSERT OR IGNORE INTO task_completions (id, item_id, completed_date, completed_at) VALUES (?, ?, ?, ?)",
+          Crypto.randomUUID(),
+          updated.id,
+          newYmd,
+          updated.updated_at,
         );
       }
     }
@@ -800,18 +835,23 @@ export async function dbExportSyncSnapshot(since?: string | null): Promise<{
   completions: SyncCompletionSnapshot[];
 }> {
   const db = await getDb();
+  // Apply a 2-minute safety overlap so minor phone/server clock skew never skips pushing new items.
+  const sinceMs = since ? Date.parse(since) : Number.NaN;
+  const effectiveSince = !Number.isNaN(sinceMs)
+    ? new Date(sinceMs - 120_000).toISOString()
+    : null;
   const [itemRows, deletedRows, compRows] = await Promise.all([
-    since
+    effectiveSince
       ? db.getAllAsync<ItemRow>(
           "SELECT * FROM captured_items WHERE deleted_at IS NULL AND updated_at >= ?",
-          since,
+          effectiveSince,
         )
       : db.getAllAsync<ItemRow>("SELECT * FROM captured_items WHERE deleted_at IS NULL"),
     db.getAllAsync<SyncTombstoneSnapshot>("SELECT id, deleted_at FROM deleted_items"),
-    since
+    effectiveSince
       ? db.getAllAsync<{ item_id: string; completed_date: string; completed_at: string }>(
           "SELECT item_id, completed_date, completed_at FROM task_completions WHERE completed_at >= ?",
-          since,
+          effectiveSince,
         )
       : db.getAllAsync<{ item_id: string; completed_date: string; completed_at: string }>(
           "SELECT item_id, completed_date, completed_at FROM task_completions",
@@ -865,7 +905,11 @@ export async function dbApplySyncSnapshot(
         continue;
       }
       await db.runAsync(
-        "UPDATE captured_items SET deleted_at = COALESCE(deleted_at, ?), updated_at = ? WHERE id = ?",
+        `UPDATE captured_items
+         SET deleted_at = COALESCE(deleted_at, ?),
+             updated_at = CASE WHEN deleted_at IS NULL OR ? > updated_at THEN ? ELSE updated_at END
+         WHERE id = ?`,
+        deletedAtIso,
         deletedAtIso,
         deletedAtIso,
         delId,

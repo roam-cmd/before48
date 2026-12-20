@@ -252,6 +252,14 @@ async def test_email_verification_with_brevo_otp(
         )
         assert dup_after.status_code == 409
 
+        # Calling verify-email again on an already-verified account must NEVER mint a JWT
+        bypass_attempt = await client.post(
+            "/api/v1/auth/verify-email",
+            json={"email": "verifyuser@example.com", "code": "000000"},
+        )
+        assert bypass_attempt.status_code == 400
+        assert "access_token" not in bypass_attempt.json()
+
 
 async def test_forgot_and_reset_password_with_brevo_otp(
     test_app: FastAPI, test_settings: Settings, monkeypatch: pytest.MonkeyPatch
@@ -346,6 +354,7 @@ async def test_timestamped_tombstones_and_delta_sync(test_app: FastAPI) -> None:
                         "timezone": "Asia/Singapore",
                         "is_all_day": True,
                         "event_start": t_old.isoformat(),
+                        "alert_lead_hours": 1440,
                         "repeat_frequency": "none",
                         "repeat_interval": 1,
                         "is_completed": False,

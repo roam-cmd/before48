@@ -24,7 +24,7 @@ class SyncItemPayload(BaseModel):
     notes: str | None = Field(default=None, max_length=2000)
     charge_date: datetime | None = None
     cancel_url: str | None = Field(default=None, max_length=1000)
-    alert_lead_hours: int = Field(default=48, ge=1, le=720)
+    alert_lead_hours: int = Field(default=48, ge=1, le=2160)
     is_canceled: bool = False
     is_completed: bool = False
     linked_event_id: uuid.UUID | None = None

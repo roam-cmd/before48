@@ -63,10 +63,11 @@
       "expo-sqlite"
     ],
     "extra": {
-      "releaseLabel": "v1.0.20",
+      "releaseLabel": "v1.0.22",
       "releaseNotes": [
-        "Added 6-digit email verification (OTP) when creating a Cloud Sync account",
-        "Includes one-tap Resend Code with a 60-second cooldown right inside Settings"
+        "Fixed Cloud Sync reliability when creating items right after syncing or using custom 30+ day bill alert lead times",
+        "Fixed event history staying accurate when rescheduling or un-marking an Attended event",
+        "Hardened account verification security on the sync server"
       ],
       "eas": {
         "projectId": "2b829575-2035-4233-b850-f51f75e23784"

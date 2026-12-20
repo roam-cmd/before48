@@ -758,3 +758,28 @@
 - `cd apps/api && uv run ruff check . && uv run pytest -v` — 0 errors, 31/31 passed
 - `cd apps/mobile && npm run typecheck && npm run lint && npm test` — 0 errors, 25/25 passed
 - `cd apps/mobile && npx expo export --platform android` — bundled cleanly (1545 modules)
+
+
+---
+
+## 2026-12-20 — Full-Project Bug & Security Audit
+
+### Bugs Found & Fixed
+1. **Critical Auth Bypass (`apps/api/app/routers/auth.py`):**
+   - `POST /api/v1/auth/verify-email` previously minted and returned a valid JWT access token whenever `user.email_verified` was already `True`, allowing anyone who knew a verified email to obtain a token without a password or OTP. Fixed to return `400 Bad Request` (`"This email is already verified. Please sign in with your password."`).
+2. **Sync Schema Mismatch (`apps/api/app/schemas/sync.py`):**
+   - `SyncItemPayload.alert_lead_hours` was capped at `le=720` (30 days) while `ItemCreateRequest` and mobile `localDb.ts` allowed `le=2160` (90 days), which would fail Cloud Sync with HTTP 422 for any Kill Switch with a >30-day lead time. Aligned to `le=2160`.
+3. **Stale Event Completion Rows (`apps/mobile/src/services/localDb.ts`):**
+   - `dbUpdateItem` deleted event completion rows using `updated.event_start` instead of `current.event_start` when un-completing an event whose date was also edited, and left orphaned rows when rescheduling an already-completed event. Fixed both paths cleanly.
+4. **Delta Sync Clock-Skew Gap (`apps/mobile/src/services/localDb.ts`):**
+   - Added a 2-minute idempotent overlap window when querying changed local items/completions since `lastSyncedAt` so minor phone/server clock skew never skips pushing newly created items.
+5. **Tombstone `updated_at` Regression (`apps/mobile/src/services/localDb.ts`):**
+   - Guarded tombstone `updated_at` updates with `CASE WHEN deleted_at IS NULL OR ? > updated_at THEN ? ELSE updated_at END` so timestamps remain strictly monotonic.
+- Added regression assertions for the auth bypass and `alert_lead_hours=1440` sync parity in `apps/api/tests/test_auth_and_sync.py`.
+
+### Verification
+- `cd apps/api && uv run ruff check . && uv run pytest -v` — 0 errors, 31/31 passed
+- `cd apps/mobile && npm run typecheck && npm run lint && npm test` — 0 errors, 25/25 passed
+- `cd apps/mobile && npx expo export --platform android` — bundled cleanly (1545 modules)
+- `docker compose config -q && docker compose --profile prod config -q` — OK
+- Hygiene scan: zero `console.log`, zero `debugger`, zero `: any` / `as any` in mobile, zero `print()` in API

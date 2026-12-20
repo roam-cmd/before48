@@ -160,8 +160,10 @@ def verify_email(
             detail="No account found for this email.",
         )
     if user.email_verified:
-        token = create_access_token(user.id, user.email, settings)
-        return AuthTokenResponse(access_token=token, user=UserResponse.from_model(user))
+        raise HTTPException(
+            status_code=status.HTTP_400_BAD_REQUEST,
+            detail="This email is already verified. Please sign in with your password.",
+        )
 
     now = datetime.now(UTC)
     expires_at = _as_utc(user.verification_expires_at)
