@@ -783,3 +783,23 @@
 - `cd apps/mobile && npx expo export --platform android` — bundled cleanly (1545 modules)
 - `docker compose config -q && docker compose --profile prod config -q` — OK
 - Hygiene scan: zero `console.log`, zero `debugger`, zero `: any` / `as any` in mobile, zero `print()` in API
+
+
+---
+
+## 2026-12-21 — Performance & Infrastructure Optimization Pass
+
+### What Changed
+- **Backend (`apps/api/`):**
+  - Added `GZipMiddleware(minimum_size=512)` in `app/main.py` to compress sync and API JSON responses over mobile networks.
+  - Added composite PostgreSQL indexes (`0012_add_sync_indexes.py`) on `items(user_id, updated_at)`, `items(user_id, deleted_at)`, and `task_completions(user_id, completed_at)` for fast delta sync queries.
+  - Replaced per-request `httpx.post(...)` in `app/services/email_service.py` with a pooled keep-alive `httpx.Client` to reuse TLS connections across Brevo OTP requests.
+- **Mobile (`apps/mobile/`):**
+  - Added SQLite indexes (`idx_items_updated_at`, `idx_items_deleted_at`, `idx_completions_completed_at`) after column migrations in `src/services/localDb.ts`.
+  - Memoized all `TaskTimelineView` callbacks in `src/screens/HomeScreen.tsx` so `React.memo(TaskTimelineView)` actually skips re-rendering during every-second Focus Timer ticks.
+  - Added `FlatList` virtualization tuning (`initialNumToRender={10}`, `maxToRenderPerBatch={8}`, `windowSize={7}`, `removeClippedSubviews`) in `src/screens/HomeScreen.tsx`.
+
+### Verification
+- `cd apps/api && uv run ruff check . && uv run pytest -v` — 0 errors, 31/31 passed
+- `cd apps/mobile && npm run typecheck && npm run lint && npm test` — 0 errors, 25/25 passed
+- `cd apps/mobile && npx expo export --platform android` — bundled cleanly (1545 modules)

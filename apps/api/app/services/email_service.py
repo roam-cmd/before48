@@ -11,6 +11,12 @@ BREVO_EMAIL_API_URL = "https://api.brevo.com/v3/smtp/email"
 OTP_TTL_MINUTES = 10
 OTP_RESEND_COOLDOWN_SECONDS = 60
 
+# Pooled keep-alive client to reuse TLS connections across Brevo OTP requests
+_BREVO_HTTP_CLIENT = httpx.Client(
+    timeout=12.0,
+    limits=httpx.Limits(max_keepalive_connections=5, max_connections=10),
+)
+
 
 def is_brevo_configured(settings: Settings) -> bool:
     """Return True when a non-empty Brevo API key is configured."""
@@ -78,7 +84,7 @@ def send_verification_email(recipient_email: str, code: str, settings: Settings)
     }
 
     try:
-        response = httpx.post(
+        response = _BREVO_HTTP_CLIENT.post(
             BREVO_EMAIL_API_URL,
             headers={
                 "api-key": api_key,
@@ -86,7 +92,6 @@ def send_verification_email(recipient_email: str, code: str, settings: Settings)
                 "Accept": "application/json",
             },
             json=payload,
-            timeout=12.0,
         )
     except httpx.HTTPError as exc:
         raise HTTPException(
@@ -142,7 +147,7 @@ def send_password_reset_email(recipient_email: str, code: str, settings: Setting
     }
 
     try:
-        response = httpx.post(
+        response = _BREVO_HTTP_CLIENT.post(
             BREVO_EMAIL_API_URL,
             headers={
                 "api-key": api_key,
@@ -150,7 +155,6 @@ def send_password_reset_email(recipient_email: str, code: str, settings: Setting
                 "Accept": "application/json",
             },
             json=payload,
-            timeout=12.0,
         )
     except httpx.HTTPError as exc:
         raise HTTPException(
