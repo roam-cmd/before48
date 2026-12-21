@@ -1000,6 +1000,46 @@ export function HomeScreen({ navigation }: Props): React.JSX.Element {
     setAddSheetOpen(true);
   };
 
+  const handleTimelinePressItem = useCallback(
+    (item: ItemResponse) => {
+      if (selectionMode) {
+        toggleSelectItem(item.id);
+      } else {
+        navigation.navigate("ItemDetail", { itemId: item.id, initialItem: item });
+      }
+    },
+    [navigation, selectionMode, toggleSelectItem],
+  );
+
+  const handleTimelinePressThumb = useCallback((item: ItemResponse, source: ProofImageSource) => {
+    setZoomTarget({ title: item.title, source });
+  }, []);
+
+  const handleTimelineToggleCompleted = useCallback(
+    (item: ItemResponse, nextVal: boolean) => {
+      void handleToggleCompleted(item, nextVal);
+    },
+    [handleToggleCompleted],
+  );
+
+  const handleTimelineMoveToToday = useCallback(
+    (item: ItemResponse) => {
+      void handleMoveToToday(item);
+    },
+    [handleMoveToToday],
+  );
+
+  const handleTimelineStartTimer = useCallback((task: ItemResponse) => {
+    setTimerTask(task);
+  }, []);
+
+  const handleTimelineClearDone = useCallback(
+    (doneItems: ItemResponse[]) => {
+      confirmClearDoneTasks(doneItems);
+    },
+    [confirmClearDoneTasks],
+  );
+
   const renderCard = useCallback(
     ({ item }: { item: ItemResponse }) => {
       const source = imageSources[item.id] ?? null;
@@ -1425,22 +1465,14 @@ export function HomeScreen({ navigation }: Props): React.JSX.Element {
                 acknowledgedMissedIds={acknowledgedMissedIds}
                 selectionMode={selectionMode}
                 selectedIds={selectedIds}
-                onPressItem={(item) => {
-                  if (selectionMode) {
-                    toggleSelectItem(item.id);
-                  } else {
-                    navigation.navigate("ItemDetail", { itemId: item.id, initialItem: item });
-                  }
-                }}
-                onLongPressItem={(item) => enterSelectionWithItem(item)}
-                onPressThumb={(item, source) =>
-                  setZoomTarget({ title: item.title, source })
-                }
-                onToggleCompleted={(item, nextVal) => void handleToggleCompleted(item, nextVal)}
+                onPressItem={handleTimelinePressItem}
+                onLongPressItem={enterSelectionWithItem}
+                onPressThumb={handleTimelinePressThumb}
+                onToggleCompleted={handleTimelineToggleCompleted}
                 onAcknowledgeMissed={handleAcknowledgeMissed}
-                onMoveToToday={(item) => void handleMoveToToday(item)}
-                onStartTimer={(task) => setTimerTask(task)}
-                onClearDone={(doneItems) => confirmClearDoneTasks(doneItems)}
+                onMoveToToday={handleTimelineMoveToToday}
+                onStartTimer={handleTimelineStartTimer}
+                onClearDone={handleTimelineClearDone}
               />
             )}
           </ScrollView>
@@ -1448,6 +1480,10 @@ export function HomeScreen({ navigation }: Props): React.JSX.Element {
           <FlatList
             data={listData}
             keyExtractor={(item) => item.id}
+            initialNumToRender={10}
+            maxToRenderPerBatch={8}
+            windowSize={7}
+            removeClippedSubviews
             ListHeaderComponent={calendarHeader}
             ListFooterComponent={
               !searchOpen && activeTab === "event" && attendedEventItems.length > 0 ? (

@@ -143,6 +143,12 @@ async function getDb(): Promise<SQLite.SQLiteDatabase> {
           // Column already exists on upgraded local databases.
         }
       }
+      // Indexes created after column migrations so upgrades from older schemas succeed cleanly.
+      await db.execAsync(`
+        CREATE INDEX IF NOT EXISTS idx_items_updated_at ON captured_items(updated_at);
+        CREATE INDEX IF NOT EXISTS idx_items_deleted_at ON captured_items(deleted_at);
+        CREATE INDEX IF NOT EXISTS idx_completions_completed_at ON task_completions(completed_at);
+      `);
       return db;
     })();
   }
