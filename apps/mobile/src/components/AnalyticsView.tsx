@@ -27,30 +27,13 @@ const HEATMAP_COLORS = [
   "#FFFFFF", // level 4 (white)
 ] as const;
 
-const MISSED_COLORS = [
-  "#5C1D2A", // 1 missed
-  "#881337", // 2 missed
-  "#BE123C", // 3-4 missed
-  "#F43F5E", // 5+ missed
-] as const;
+const MISSED_COLOR = "#DC2626";
+const MISSED_STROKE = "#991B1B";
 
 const LEFT_AXIS_W = 28;
 const TOP_AXIS_H = 18;
 const WEEKS = 12;
 const DAYS_PER_WEEK = 7;
-
-function getMissedColor(missed: number): string {
-  if (missed <= 1) {
-    return MISSED_COLORS[0];
-  }
-  if (missed === 2) {
-    return MISSED_COLORS[1];
-  }
-  if (missed <= 4) {
-    return MISSED_COLORS[2];
-  }
-  return MISSED_COLORS[3];
-}
 
 function formatShortTooltipDate(ymd: string): string {
   const parsed = new Date(`${ymd}T00:00:00`);
@@ -278,7 +261,7 @@ function AnalyticsViewComponent({
               const y = TOP_AXIS_H + row * cellStep;
               const isZeroDoneMissed = day.missed > 0 && day.count === 0;
               const fill = isZeroDoneMissed
-                ? getMissedColor(day.missed)
+                ? MISSED_COLOR
                 : HEATMAP_COLORS[Math.min(4, Math.max(0, day.level))];
               const isSelected = selectedDay?.date === day.date;
               return (
@@ -291,7 +274,7 @@ function AnalyticsViewComponent({
                   rx={3.5}
                   ry={3.5}
                   fill={fill}
-                  stroke={isSelected ? COLORS.white : isZeroDoneMissed ? "#9F1239" : COLORS.border}
+                  stroke={isSelected ? COLORS.white : isZeroDoneMissed ? MISSED_STROKE : COLORS.border}
                   strokeWidth={isSelected ? 1.5 : 0.6}
                   onPress={() => setSelectedDay(day)}
                 />
@@ -303,9 +286,7 @@ function AnalyticsViewComponent({
         <View style={styles.heatmapLegend}>
           <View style={styles.scaleLegendRow}>
             <Text style={styles.legendText}>Missed</Text>
-            {MISSED_COLORS.map((color) => (
-              <View key={color} style={[styles.legendSwatch, { backgroundColor: color }]} />
-            ))}
+            <View style={[styles.legendSwatch, { backgroundColor: MISSED_COLOR }]} />
           </View>
           <View style={styles.scaleLegendRow}>
             <Text style={styles.legendText}>Done</Text>

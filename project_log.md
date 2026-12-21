@@ -817,3 +817,8 @@
 - **Files:** `apps/mobile/src/components/SwipeableTaskCard.tsx`, `apps/mobile/src/components/ItemCard.tsx`, `apps/mobile/src/screens/HomeScreen.tsx`, `apps/mobile/src/screens/ItemDetailScreen.tsx`, `apps/mobile/src/services/notificationService.ts`, `apps/mobile/src/services/notificationLogic.ts`, `apps/mobile/src/utils/calendarUtils.ts`.
 - **Verification:** `cd apps/mobile && npm run typecheck && npm run lint && npm test` (0 errors, 25/25 Vitest passed).
 - **Next steps:** Run `--update` when ready to push the OTA update.
+
+## 2026-12-22 — Single Red Heatmap Color for Zero-Done Missed Days
+- **Changes:** Replaced the 4-shade `MISSED_COLORS` gradient in `AnalyticsView.tsx` with a single red swatch (`#DC2626`, border `#991B1B`). Days with `missed > 0 && count === 0` show that single red; any day with at least 1 completion keeps the dark-brown-to-white Done scale.
+- **Files:** `apps/mobile/src/components/AnalyticsView.tsx`.
+- **Verification:** `cd apps/mobile && npm run typecheck && npm run lint && npm test` (0 errors, 25/25 Vitest passed).
