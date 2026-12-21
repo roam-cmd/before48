@@ -803,3 +803,17 @@
 - `cd apps/api && uv run ruff check . && uv run pytest -v` — 0 errors, 31/31 passed
 - `cd apps/mobile && npm run typecheck && npm run lint && npm test` — 0 errors, 25/25 passed
 - `cd apps/mobile && npx expo export --platform android` — bundled cleanly (1545 modules)
+
+## 2026-12-21 — Fix Task Card Green Edge Bleed, Notification Reliability & Kill Switch "Mark Paid"
+- **Changes:**
+  - **Green edge bleed removed (`SwipeableTaskCard.tsx`):** Faded the swipe backdrop via `Animated.View` opacity interpolated from `translateX` (`0` at rest → `1` once dragged) with `pointerEvents="none"` so zero green pixels bleed behind rounded card borders on Android.
+  - **Kill Switch & Event notification reliability (`notificationService.ts`, `notificationLogic.ts`, `calendarUtils.ts`):**
+    - Upgraded `event-reminders` and `daily-task-reminders` Android channels to `AndroidImportance.HIGH` with vibration pattern and set `priority: AndroidNotificationPriority.HIGH` on scheduled Kill Switch, Event, and Deadline alerts so they display heads-up banners instead of silently dropping into the shade.
+    - Added `syncAllScheduledItemNotifications(items)` inside `syncSummaryReminders(items)` to silently reconcile missing OS alarms (from Cloud Sync, backups, or OS alarm drops) and cancel stale ones without prompting permissions.
+    - Excluded paid (`is_completed`) Kill Switches from both `computeKillSwitchSchedule` and `isItemOverdue`.
+  - **Kill Switch "Mark Paid" flow (`ItemCard.tsx`, `HomeScreen.tsx`, `ItemDetailScreen.tsx`):**
+    - Added a **Mark Paid** button on one-time Kill Switches and **Paid (Next Cycle)** on recurring ones (advances `charge_date` by one recurrence interval and reschedules the next alert, with Undo toast).
+    - Added a green **Paid** badge and collapsible **Paid** section on the Kill Switches tab, plus a **Mark Paid** toggle for one-time Kill Switches in `ItemDetailScreen`.
+- **Files:** `apps/mobile/src/components/SwipeableTaskCard.tsx`, `apps/mobile/src/components/ItemCard.tsx`, `apps/mobile/src/screens/HomeScreen.tsx`, `apps/mobile/src/screens/ItemDetailScreen.tsx`, `apps/mobile/src/services/notificationService.ts`, `apps/mobile/src/services/notificationLogic.ts`, `apps/mobile/src/utils/calendarUtils.ts`.
+- **Verification:** `cd apps/mobile && npm run typecheck && npm run lint && npm test` (0 errors, 25/25 Vitest passed).
+- **Next steps:** Run `--update` when ready to push the OTA update.
