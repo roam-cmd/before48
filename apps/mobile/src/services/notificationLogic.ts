@@ -51,12 +51,21 @@ export function computeKillSwitchSchedule(
     Partial<
       Pick<
         ItemResponse,
-        "repeat_frequency" | "repeat_interval" | "repeat_until" | "alert_lead_hours"
+        | "is_completed"
+        | "repeat_frequency"
+        | "repeat_interval"
+        | "repeat_until"
+        | "alert_lead_hours"
       >
     >,
   now: Date = new Date(),
 ): KillSwitchScheduleResult {
-  if (item.item_type !== "kill_switch" || item.is_canceled || !item.charge_date) {
+  if (
+    item.item_type !== "kill_switch" ||
+    item.is_canceled ||
+    item.is_completed ||
+    !item.charge_date
+  ) {
     return { kind: "none" };
   }
 

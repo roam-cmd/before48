@@ -43,12 +43,14 @@ export async function ensureNotificationChannel(): Promise<void> {
       });
       await Notifications.setNotificationChannelAsync(EVENT_REMINDER_CHANNEL_ID, {
         name: "Event Reminders (3 Days Before)",
-        importance: Notifications.AndroidImportance.DEFAULT,
+        importance: Notifications.AndroidImportance.HIGH,
+        vibrationPattern: [0, 200, 150, 200],
         lightColor: "#38BDF8",
       });
       await Notifications.setNotificationChannelAsync(DAILY_TASK_CHANNEL_ID, {
         name: "Daily Task Reset Reminders (6h Before)",
-        importance: Notifications.AndroidImportance.DEFAULT,
+        importance: Notifications.AndroidImportance.HIGH,
+        vibrationPattern: [0, 200, 150, 200],
         lightColor: "#E1DCC9",
       });
       await Notifications.setNotificationChannelAsync(MISSED_RECAP_CHANNEL_ID, {
@@ -134,6 +136,7 @@ export async function syncItemNotification(
           body,
           data: { itemId: item.id },
           sound: true,
+          priority: Notifications.AndroidNotificationPriority.HIGH,
         },
         trigger: {
           type: Notifications.SchedulableTriggerInputTypes.DATE,
@@ -167,6 +170,7 @@ export async function syncItemNotification(
           body: "Tap to open the task or start its focus timer.",
           data: { itemId: item.id },
           sound: true,
+          priority: Notifications.AndroidNotificationPriority.HIGH,
         },
         trigger: {
           type: Notifications.SchedulableTriggerInputTypes.DATE,
@@ -207,6 +211,7 @@ export async function syncItemNotification(
         body,
         data: { itemId: item.id },
         sound: true,
+        priority: Notifications.AndroidNotificationPriority.HIGH,
       },
       trigger: {
         type: Notifications.SchedulableTriggerInputTypes.DATE,
@@ -283,7 +288,73 @@ export async function syncMissedRecapReminder(items: ItemResponse[]): Promise<vo
   }
 }
 
+/**
+ * Re-checks all active Kill Switches, Events, and Task Deadlines against the
+ * OS notification scheduler and silently restores any missing alerts (e.g.
+ * items pulled via Cloud Sync, backup import, or dropped after an OS reboot).
+ * Never prompts for permission; skips items that already have a pending alert.
+ */
+export async function syncAllScheduledItemNotifications(
+  items: ItemResponse[],
+): Promise<void> {
+  const granted = await getNotificationPermissionGranted();
+  if (!granted) {
+    return;
+  }
+
+  let scheduledIds: Set<string>;
+  try {
+    const pending = await Notifications.getAllScheduledNotificationsAsync();
+    scheduledIds = new Set(pending.map((req) => req.identifier));
+  } catch {
+    return;
+  }
+
+  const map = await getNotificationMap();
+  const now = new Date();
+  const activeItemIds = new Set<string>();
+
+  for (const item of items) {
+    activeItemIds.add(item.id);
+    const shouldHaveAlert =
+      item.item_type === "kill_switch"
+        ? computeKillSwitchSchedule(item, now).kind === "scheduled_48h" ||
+          computeKillSwitchSchedule(item, now).kind === "urgent"
+        : item.item_type === "event"
+          ? computeEventReminderSchedule(item, now).kind === "scheduled_3d" ||
+            computeEventReminderSchedule(item, now).kind === "soon"
+          : computeTaskDeadlineSchedule(item, now).kind === "scheduled_24h" ||
+            computeTaskDeadlineSchedule(item, now).kind === "urgent";
+
+    const existingId = map[item.id];
+    const hasPendingInOs = Boolean(existingId && scheduledIds.has(existingId));
+
+    if (!shouldHaveAlert) {
+      if (existingId) {
+        await cancelItemNotification(item.id);
+      }
+      continue;
+    }
+
+    if (!hasPendingInOs) {
+      await syncItemNotification(item);
+    }
+  }
+
+  for (const key of Object.keys(map)) {
+    if (
+      key.startsWith("__") ||
+      key.startsWith("timer_") ||
+      activeItemIds.has(key)
+    ) {
+      continue;
+    }
+    await cancelItemNotification(key);
+  }
+}
+
 export async function syncSummaryReminders(items: ItemResponse[]): Promise<void> {
+  await syncAllScheduledItemNotifications(items);
   await syncDailyTasksReminder(items);
   await syncMissedRecapReminder(items);
 }

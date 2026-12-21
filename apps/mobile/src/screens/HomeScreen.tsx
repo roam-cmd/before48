@@ -82,6 +82,7 @@ import type {
 } from "../types/api";
 import { formatLocalIsoWithOffset } from "../utils/dateUtils";
 import {
+  advanceDateByRecurrence,
   buildMarkedDates,
   buildTaskDaySummaries,
   CANCELED_DOT_COLOR,
@@ -153,6 +154,7 @@ export function HomeScreen({ navigation }: Props): React.JSX.Element {
   const [selectedIds, setSelectedIds] = useState<Set<string>>(() => new Set());
   const [bulkBusy, setBulkBusy] = useState<boolean>(false);
   const [showAttendedEvents, setShowAttendedEvents] = useState<boolean>(false);
+  const [showPaidKillSwitches, setShowPaidKillSwitches] = useState<boolean>(false);
   const [acknowledgedMissedIds, setAcknowledgedMissedIds] = useState<Set<string>>(() => new Set());
   const [timerTask, setTimerTask] = useState<ItemResponse | null>(null);
   const [activeTimer, setActiveTimer] = useState<ActiveFocusTimer | null>(null);
@@ -541,6 +543,89 @@ export function HomeScreen({ navigation }: Props): React.JSX.Element {
     }
   }, []);
 
+  const handleMarkKillSwitchPaid = useCallback(async (item: ItemResponse) => {
+    const isRecurring = item.repeat_frequency !== "none";
+    if (isRecurring && item.charge_date) {
+      const prevChargeDate = item.charge_date;
+      const base = new Date(item.charge_date);
+      if (Number.isNaN(base.getTime())) {
+        return;
+      }
+      const nextCharge = advanceDateByRecurrence(
+        base,
+        item.repeat_frequency,
+        item.repeat_interval,
+        1,
+      );
+      const nextChargeIso = formatLocalIsoWithOffset(nextCharge);
+      try {
+        const updated = await updateItem(item.id, {
+          charge_date: nextChargeIso,
+          is_completed: false,
+        });
+        await syncItemNotification(updated);
+        setItems((prev) => prev.map((entry) => (entry.id === updated.id ? updated : entry)));
+        const nextLabel = nextCharge.toLocaleDateString(undefined, {
+          month: "short",
+          day: "numeric",
+        });
+        setToast({
+          message: `Paid "${item.title}" · Next due ${nextLabel}`,
+          icon: "checkmark-circle",
+          actionLabel: "Undo",
+          onAction: () => {
+            void updateItem(item.id, { charge_date: prevChargeDate })
+              .then((reverted) => {
+                setItems((prev) => prev.map((e) => (e.id === reverted.id ? reverted : e)));
+                void syncItemNotification(reverted);
+              })
+              .catch(() => undefined);
+          },
+        });
+      } catch (err) {
+        setDialog({
+          title: "Update Failed",
+          message: err instanceof Error ? err.message : "Could not advance billing cycle.",
+          tone: "warning",
+          confirmLabel: "OK",
+          cancelLabel: null,
+          onConfirm: () => setDialog(null),
+        });
+      }
+      return;
+    }
+
+    const nextPaid = !item.is_completed;
+    setItems((prev) =>
+      prev.map((entry) =>
+        entry.id === item.id ? { ...entry, is_completed: nextPaid } : entry,
+      ),
+    );
+    try {
+      const updated = await updateItem(item.id, { is_completed: nextPaid });
+      await syncItemNotification(updated);
+      setItems((prev) => prev.map((entry) => (entry.id === updated.id ? updated : entry)));
+      setToast({
+        message: nextPaid
+          ? `Marked "${item.title}" as Paid`
+          : `Moved "${item.title}" back to active`,
+        icon: nextPaid ? "checkmark-circle" : "arrow-undo",
+        actionLabel: "Undo",
+        onAction: () => void handleMarkKillSwitchPaid(updated),
+      });
+    } catch (err) {
+      setItems((prev) => prev.map((entry) => (entry.id === item.id ? item : entry)));
+      setDialog({
+        title: "Update Failed",
+        message: err instanceof Error ? err.message : "Could not update payment status.",
+        tone: "warning",
+        confirmLabel: "OK",
+        cancelLabel: null,
+        onConfirm: () => setDialog(null),
+      });
+    }
+  }, []);
+
   const handleToggleCanceled = useCallback(async (item: ItemResponse, nextCanceled: boolean) => {
     setItems((prev) =>
       prev.map((entry) =>
@@ -744,6 +829,14 @@ export function HomeScreen({ navigation }: Props): React.JSX.Element {
     () => items.filter((item) => item.item_type === "kill_switch"),
     [items],
   );
+  const activeKillSwitchItems = useMemo(
+    () => killSwitchItems.filter((item) => !item.is_completed),
+    [killSwitchItems],
+  );
+  const paidKillSwitchItems = useMemo(
+    () => killSwitchItems.filter((item) => item.is_completed),
+    [killSwitchItems],
+  );
 
   const searchResults = useMemo(() => {
     const q = searchQuery.trim().toLowerCase();
@@ -785,7 +878,7 @@ export function HomeScreen({ navigation }: Props): React.JSX.Element {
       return activeEventItems;
     }
     if (activeTab === "kill_switch") {
-      return killSwitchItems;
+      return activeKillSwitchItems;
     }
     if (activeTab === "calendar") {
       return calendarDayItems;
@@ -793,9 +886,9 @@ export function HomeScreen({ navigation }: Props): React.JSX.Element {
     return taskItems;
   }, [
     activeEventItems,
+    activeKillSwitchItems,
     activeTab,
     calendarDayItems,
-    killSwitchItems,
     searchOpen,
     searchResults,
     taskItems,
@@ -1078,6 +1171,11 @@ export function HomeScreen({ navigation }: Props): React.JSX.Element {
           onOpenCancelUrl={() => void handleOpenCancelUrl(item)}
           onToggleCanceled={(nextVal) => void handleToggleCanceled(item, nextVal)}
           onToggleCompleted={(nextVal) => void handleToggleCompleted(item, nextVal)}
+          onMarkPaid={
+            item.item_type === "kill_switch"
+              ? () => void handleMarkKillSwitchPaid(item)
+              : undefined
+          }
         />
       );
     },
@@ -1085,6 +1183,7 @@ export function HomeScreen({ navigation }: Props): React.JSX.Element {
       activeTab,
       enterSelectionWithItem,
       handleExportIcs,
+      handleMarkKillSwitchPaid,
       handleOpenCancelUrl,
       handleToggleCanceled,
       handleToggleCompleted,
@@ -1510,12 +1609,39 @@ export function HomeScreen({ navigation }: Props): React.JSX.Element {
                       ))
                     : null}
                 </View>
+              ) : !searchOpen &&
+                activeTab === "kill_switch" &&
+                paidKillSwitchItems.length > 0 ? (
+                <View style={styles.attendedSection}>
+                  <Pressable
+                    style={styles.attendedHeader}
+                    onPress={() => setShowPaidKillSwitches((prev) => !prev)}
+                  >
+                    <View style={styles.attendedTitleRow}>
+                      <Ionicons name="checkmark-circle" size={16} color={COLORS.doneGreen} />
+                      <Text style={styles.attendedHeading}>
+                        Paid ({paidKillSwitchItems.length})
+                      </Text>
+                    </View>
+                    <Ionicons
+                      name={showPaidKillSwitches ? "chevron-up" : "chevron-down"}
+                      size={18}
+                      color={COLORS.accent}
+                    />
+                  </Pressable>
+                  {showPaidKillSwitches
+                    ? paidKillSwitchItems.map((ks) => (
+                        <React.Fragment key={ks.id}>{renderCard({ item: ks })}</React.Fragment>
+                      ))
+                    : null}
+                </View>
               ) : undefined
             }
             contentContainerStyle={
               listData.length === 0 &&
               activeTab !== "calendar" &&
-              !(activeTab === "event" && attendedEventItems.length > 0)
+              !(activeTab === "event" && attendedEventItems.length > 0) &&
+              !(activeTab === "kill_switch" && paidKillSwitchItems.length > 0)
                 ? styles.emptyContainer
                 : styles.listContent
             }
@@ -1527,6 +1653,12 @@ export function HomeScreen({ navigation }: Props): React.JSX.Element {
               !searchOpen && activeTab === "event" && attendedEventItems.length > 0 ? (
                 <View style={styles.noUpcomingBox}>
                   <Text style={styles.noUpcomingText}>No upcoming events</Text>
+                </View>
+              ) : !searchOpen &&
+                activeTab === "kill_switch" &&
+                paidKillSwitchItems.length > 0 ? (
+                <View style={styles.noUpcomingBox}>
+                  <Text style={styles.noUpcomingText}>All kill switches paid</Text>
                 </View>
               ) : (
                 <View style={styles.emptyBox}>

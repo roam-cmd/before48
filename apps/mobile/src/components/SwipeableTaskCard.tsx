@@ -40,6 +40,15 @@ export function SwipeableTaskCard({
   onToggleCompleted,
 }: SwipeableTaskCardProps): React.JSX.Element {
   const translateX = useRef(new Animated.Value(0)).current;
+  const backdropOpacity = useMemo(
+    () =>
+      translateX.interpolate({
+        inputRange: [-12, -2, 0, 2, 12],
+        outputRange: [1, 0.25, 0, 0.25, 1],
+        extrapolate: "clamp",
+      }),
+    [translateX],
+  );
   const isCompletedRef = useRef(item.is_completed);
   isCompletedRef.current = item.is_completed;
   const selectionModeRef = useRef(selectionMode);
@@ -105,12 +114,14 @@ export function SwipeableTaskCard({
 
   return (
     <View style={styles.wrapper}>
-      <View
+      <Animated.View
+        pointerEvents="none"
         style={[
           styles.backdrop,
           item.is_completed
             ? styles.backdropUndo
             : [styles.backdropDone, { backgroundColor: swipeRightColor }],
+          { opacity: backdropOpacity },
         ]}
       >
         {item.is_completed ? (
@@ -128,7 +139,7 @@ export function SwipeableTaskCard({
             <Text style={styles.actionText}>{swipeRightLabel}</Text>
           </View>
         )}
-      </View>
+      </Animated.View>
 
       <Animated.View
         style={{ transform: [{ translateX }] }}

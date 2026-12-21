@@ -27,6 +27,7 @@ interface ItemCardProps {
   onOpenCancelUrl: () => void;
   onToggleCanceled: (nextValue: boolean) => void;
   onToggleCompleted: (nextValue: boolean) => void;
+  onMarkPaid?: () => void;
 }
 
 function formatCompactPill(
@@ -90,6 +91,7 @@ function ItemCardComponent({
   onOpenCancelUrl,
   onToggleCanceled,
   onToggleCompleted,
+  onMarkPaid,
 }: ItemCardProps): React.JSX.Element {
   const isEvent = item.item_type === "event";
   const isTask = item.item_type === "task";
@@ -97,7 +99,9 @@ function ItemCardComponent({
   const overdue = isItemOverdue(item);
   const repeatLabel = formatRepeatLabel(item.repeat_frequency, item.repeat_interval);
   const schedule = isKillSwitch ? computeKillSwitchSchedule(item) : null;
-  const struck = (isKillSwitch && item.is_canceled) || ((isTask || isEvent) && item.is_completed);
+  const struck =
+    (isKillSwitch && (item.is_canceled || item.is_completed)) ||
+    ((isTask || isEvent) && item.is_completed);
 
   const primaryIso = isKillSwitch ? item.charge_date : item.event_start;
   const endIso = isKillSwitch ? null : item.event_end;
@@ -230,14 +234,19 @@ function ItemCardComponent({
                 <Text style={styles.canceledChipText}>Canceled</Text>
               </View>
             ) : null}
-            {isKillSwitch && !item.is_canceled && schedule?.kind === "urgent" ? (
+            {isKillSwitch && !item.is_canceled && item.is_completed ? (
+              <View style={styles.doneChip}>
+                <Text style={styles.doneChipText}>Paid</Text>
+              </View>
+            ) : null}
+            {isKillSwitch && !item.is_canceled && !item.is_completed && schedule?.kind === "urgent" ? (
               <View style={styles.overdueChip}>
                 <Text style={styles.overdueChipText}>
                   Urgent &lt;{formatLeadTimeLabel(schedule.leadHours)}
                 </Text>
               </View>
             ) : null}
-            {isKillSwitch && !item.is_canceled && schedule?.kind === "scheduled_48h" ? (
+            {isKillSwitch && !item.is_canceled && !item.is_completed && schedule?.kind === "scheduled_48h" ? (
               <View style={styles.doneChip}>
                 <Text style={styles.doneChipText}>
                   {formatLeadTimeLabel(schedule.leadHours)} Alert
@@ -277,15 +286,42 @@ function ItemCardComponent({
               <Switch value={item.is_completed} onValueChange={onToggleCompleted} />
             </View>
           ) : (
-            <View style={styles.killFooter}>
-              {item.cancel_url ? (
-                <Pressable style={styles.cancelPageBtn} onPress={onOpenCancelUrl}>
-                  <Ionicons name="open-outline" size={14} color={COLORS.white} />
-                  <Text style={styles.icsBtnText}>Cancel Page</Text>
-                </Pressable>
-              ) : (
-                <Text style={styles.footerHint}>Add cancel URL</Text>
-              )}
+            <View style={styles.killFooterWrap}>
+              <View style={styles.killBtnRow}>
+                {item.cancel_url ? (
+                  <Pressable style={styles.cancelPageBtn} onPress={onOpenCancelUrl}>
+                    <Ionicons name="open-outline" size={14} color={COLORS.white} />
+                    <Text style={styles.icsBtnText}>Cancel Page</Text>
+                  </Pressable>
+                ) : null}
+                {!item.is_canceled && onMarkPaid ? (
+                  <Pressable
+                    style={[
+                      styles.markPaidBtn,
+                      item.is_completed && styles.markPaidBtnDone,
+                    ]}
+                    onPress={onMarkPaid}
+                  >
+                    <Ionicons
+                      name={item.is_completed ? "arrow-undo" : "checkmark-circle-outline"}
+                      size={14}
+                      color={item.is_completed ? COLORS.accent : COLORS.white}
+                    />
+                    <Text
+                      style={[
+                        styles.icsBtnText,
+                        item.is_completed && styles.markPaidTextDone,
+                      ]}
+                    >
+                      {item.is_completed
+                        ? "Undo Paid"
+                        : item.repeat_frequency !== "none"
+                          ? "Paid (Next Cycle)"
+                          : "Mark Paid"}
+                    </Text>
+                  </Pressable>
+                ) : null}
+              </View>
               <View style={styles.switchWrap}>
                 <Text style={styles.footerHint}>Canceled</Text>
                 <Switch value={item.is_canceled} onValueChange={onToggleCanceled} />
@@ -507,6 +543,36 @@ const styles = StyleSheet.create({
     flexDirection: "row",
     alignItems: "center",
     justifyContent: "space-between",
+  },
+  killFooterWrap: {
+    flexDirection: "row",
+    alignItems: "center",
+    justifyContent: "space-between",
+    flexWrap: "wrap",
+    gap: 8,
+  },
+  killBtnRow: {
+    flexDirection: "row",
+    alignItems: "center",
+    flexWrap: "wrap",
+    gap: 8,
+  },
+  markPaidBtn: {
+    flexDirection: "row",
+    alignItems: "center",
+    gap: 5,
+    backgroundColor: "#15803D",
+    paddingHorizontal: 12,
+    paddingVertical: 6,
+    borderRadius: 12,
+  },
+  markPaidBtnDone: {
+    backgroundColor: COLORS.surfaceDeep,
+    borderWidth: 1,
+    borderColor: COLORS.border,
+  },
+  markPaidTextDone: {
+    color: COLORS.accent,
   },
   switchWrap: {
     flexDirection: "row",

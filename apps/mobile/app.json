@@ -63,10 +63,11 @@
       "expo-sqlite"
     ],
     "extra": {
-      "releaseLabel": "v1.0.23",
+      "releaseLabel": "v1.0.24",
       "releaseNotes": [
-        "Faster scrolling and lower battery usage while a Focus Timer is running",
-        "Faster on-device search and Cloud Sync with new database indexes and compressed sync responses"
+        "Removed the green edge bleed around task cards when not swiping",
+        "More reliable Kill Switch, Event, and Deadline push notifications with heads-up banners",
+        "Added Mark Paid on one-time Kill Switches and Paid (Next Cycle) on recurring bills, with Undo and a collapsible Paid section"
       ],
       "eas": {
         "projectId": "2b829575-2035-4233-b850-f51f75e23784"

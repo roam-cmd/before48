@@ -122,7 +122,7 @@ function endOfLocalDay(date: Date): Date {
 
 export function isItemOverdue(item: ItemResponse, now: Date = new Date()): boolean {
   if (item.item_type === "kill_switch") {
-    if (item.is_canceled || !item.charge_date) {
+    if (item.is_canceled || item.is_completed || !item.charge_date) {
       return false;
     }
     const base = new Date(item.charge_date);

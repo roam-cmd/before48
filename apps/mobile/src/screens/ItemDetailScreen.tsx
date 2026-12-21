@@ -521,6 +521,7 @@ export function ItemDetailScreen({ route, navigation }: Props): React.JSX.Elemen
           createPayload.cancel_url = trimmedUrl || null;
           createPayload.alert_lead_hours = alertLeadHours;
           createPayload.is_canceled = isCanceled;
+          createPayload.is_completed = repeatFrequency === "none" ? isCompleted : false;
         }
         saved = await createItem(createPayload);
       } else {
@@ -559,6 +560,7 @@ export function ItemDetailScreen({ route, navigation }: Props): React.JSX.Elemen
           updatePayload.cancel_url = trimmedUrl || null;
           updatePayload.alert_lead_hours = alertLeadHours;
           updatePayload.is_canceled = isCanceled;
+          updatePayload.is_completed = repeatFrequency === "none" ? isCompleted : false;
         }
         saved = await updateItem(itemId, updatePayload);
       }
@@ -850,6 +852,7 @@ export function ItemDetailScreen({ route, navigation }: Props): React.JSX.Elemen
     const plan = computeKillSwitchSchedule({
       item_type: "kill_switch",
       is_canceled: isCanceled,
+      is_completed: isCompleted,
       charge_date: effectiveCharge.toISOString(),
       is_all_day: isAllDay,
       alert_lead_hours: alertLeadHours,
@@ -859,7 +862,13 @@ export function ItemDetailScreen({ route, navigation }: Props): React.JSX.Elemen
     });
     const leadLabel = formatLeadTimeLabel(alertLeadHours);
     if (plan.kind === "none") {
-      return isCanceled ? `Canceled — ${leadLabel} alert dismissed.` : "No alert scheduled.";
+      if (isCanceled) {
+        return `Canceled — ${leadLabel} alert dismissed.`;
+      }
+      if (isCompleted) {
+        return `Paid — ${leadLabel} alert dismissed.`;
+      }
+      return "No alert scheduled.";
     }
     if (plan.kind === "past_due") {
       return "Charge date is overdue — no alert scheduled.";
@@ -1419,6 +1428,13 @@ export function ItemDetailScreen({ route, navigation }: Props): React.JSX.Elemen
               <Text style={styles.label}>Mark Canceled</Text>
               <Switch value={isCanceled} onValueChange={setIsCanceled} />
             </View>
+
+            {!isCanceled && repeatFrequency === "none" ? (
+              <View style={styles.switchRow}>
+                <Text style={styles.label}>Mark Paid</Text>
+                <Switch value={isCompleted} onValueChange={setIsCompleted} />
+              </View>
+            ) : null}
 
             {scheduleSummary ? (
               <View style={styles.alertInfoBox}>
