@@ -65,6 +65,32 @@ export function extractUpdateInfo(manifest: unknown): UpdateInfo {
   return { releaseLabel, publishedAt, releaseNotes };
 }
 
+export function formatFriendlyUpdateError(err: unknown): string {
+  const raw = err instanceof Error ? err.message : String(err ?? "");
+  const lower = raw.toLowerCase();
+
+  if (
+    lower.includes("unable to resolve host") ||
+    lower.includes("eai_nodata") ||
+    lower.includes("eai_again") ||
+    lower.includes("no address associated") ||
+    lower.includes("android_getaddrinfo") ||
+    lower.includes("enotfound") ||
+    lower.includes("network request failed") ||
+    lower.includes("failed to connect") ||
+    lower.includes("network is unreachable") ||
+    lower.includes("offline")
+  ) {
+    return "You're offline. Connect to Wi-Fi or mobile data and try again.";
+  }
+
+  if (lower.includes("timeout") || lower.includes("timed out")) {
+    return "The update check timed out. Check your internet connection and try again.";
+  }
+
+  return "Could not reach the update server right now. Please try again in a moment.";
+}
+
 export async function checkForOtaUpdate(): Promise<UpdateCheckResult> {
   if (__DEV__ || !Updates.isEnabled) {
     return { supported: false, isAvailable: false };
@@ -80,12 +106,16 @@ export async function checkForOtaUpdate(): Promise<UpdateCheckResult> {
     return {
       supported: true,
       isAvailable: false,
-      error: err instanceof Error ? err.message : "Could not check for updates.",
+      error: formatFriendlyUpdateError(err),
     };
   }
 }
 
 export async function downloadAndApplyOtaUpdate(): Promise<void> {
-  await Updates.fetchUpdateAsync();
+  try {
+    await Updates.fetchUpdateAsync();
+  } catch (err) {
+    throw new Error(formatFriendlyUpdateError(err), { cause: err });
+  }
   await Updates.reloadAsync();
 }

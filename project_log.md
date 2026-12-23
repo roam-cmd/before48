@@ -827,3 +827,8 @@
 - **Changes:** In `TaskTimelineView.tsx`, added `getChildMissedReason(child)` and passed it to nested sub-task and event-linked child rows instead of hardcoded `undefined`. Prevents missed child tasks from silently hiding under an active parent and suddenly jumping into `Missed · Broken Chain` when the parent is completed.
 - **Files:** `apps/mobile/src/components/TaskTimelineView.tsx`.
 - **Verification:** `cd apps/mobile && npm run typecheck && npm run lint && npm test` (0 errors, 25/25 Vitest passed).
+
+## 2026-12-23 — Friendly Offline Error for App Update Checks
+- **Changes:** Added `formatFriendlyUpdateError` in `updateService.ts` to replace raw native `ExpoUpdates` / `EAI_NODATA` / `android_getaddrinfo` errors with clear offline, timeout, and server-unavailable messages across both `checkForOtaUpdate` and `downloadAndApplyOtaUpdate`.
+- **Files:** `apps/mobile/src/services/updateService.ts`.
+- **Verification:** `cd apps/mobile && npm run typecheck && npm run lint && npm test` (0 errors, 25/25 Vitest passed).

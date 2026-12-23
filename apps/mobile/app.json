@@ -63,10 +63,10 @@
       "expo-sqlite"
     ],
     "extra": {
-      "releaseLabel": "v1.0.26",
+      "releaseLabel": "v1.0.27",
       "releaseNotes": [
-        "Nested sub-tasks and event-linked tasks now show their missed or overdue warnings immediately instead of hiding them under an active parent",
-        "No more surprise jump to Missed · Broken Chain after completing a parent task"
+        "Friendly offline and timeout messages when checking for app updates without Wi-Fi or mobile data",
+        "Removed raw native error codes from the update check dialog"
       ],
       "eas": {
         "projectId": "2b829575-2035-4233-b850-f51f75e23784"
