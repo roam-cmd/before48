@@ -63,10 +63,10 @@
       "expo-sqlite"
     ],
     "extra": {
-      "releaseLabel": "v1.0.25",
+      "releaseLabel": "v1.0.26",
       "releaseNotes": [
-        "Simplified the Activity Heatmap so zero-done missed days use one solid red color",
-        "Updated the heatmap legend to match with a single Missed swatch"
+        "Nested sub-tasks and event-linked tasks now show their missed or overdue warnings immediately instead of hiding them under an active parent",
+        "No more surprise jump to Missed · Broken Chain after completing a parent task"
       ],
       "eas": {
         "projectId": "2b829575-2035-4233-b850-f51f75e23784"

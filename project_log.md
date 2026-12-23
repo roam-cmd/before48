@@ -822,3 +822,8 @@
 - **Changes:** Replaced the 4-shade `MISSED_COLORS` gradient in `AnalyticsView.tsx` with a single red swatch (`#DC2626`, border `#991B1B`). Days with `missed > 0 && count === 0` show that single red; any day with at least 1 completion keeps the dark-brown-to-white Done scale.
 - **Files:** `apps/mobile/src/components/AnalyticsView.tsx`.
 - **Verification:** `cd apps/mobile && npm run typecheck && npm run lint && npm test` (0 errors, 25/25 Vitest passed).
+
+## 2026-12-23 — Show Missed Status on Nested Child Tasks
+- **Changes:** In `TaskTimelineView.tsx`, added `getChildMissedReason(child)` and passed it to nested sub-task and event-linked child rows instead of hardcoded `undefined`. Prevents missed child tasks from silently hiding under an active parent and suddenly jumping into `Missed · Broken Chain` when the parent is completed.
+- **Files:** `apps/mobile/src/components/TaskTimelineView.tsx`.
+- **Verification:** `cd apps/mobile && npm run typecheck && npm run lint && npm test` (0 errors, 25/25 Vitest passed).

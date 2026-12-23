@@ -230,6 +230,17 @@ function TaskTimelineViewComponent({
   const hasActiveTasks =
     missedTasks.length > 0 || linkedGroups.length > 0 || activeSections.length > 0;
 
+  const getChildMissedReason = (child: ItemResponse): string | undefined => {
+    if (child.is_completed || acknowledgedMissedIds?.has(child.id)) {
+      return undefined;
+    }
+    const explicitReason = missedTaskReasons?.[child.id];
+    if (explicitReason) {
+      return explicitReason;
+    }
+    return isItemOverdue(child) ? "Overdue" : undefined;
+  };
+
   const renderNodeRow = (
     task: ItemResponse,
     isFirst: boolean,
@@ -301,7 +312,7 @@ function TaskTimelineViewComponent({
                   cIdx === 0,
                   cIdx === subTasks.length - 1,
                   true,
-                  undefined,
+                  getChildMissedReason(child),
                   depth + 1,
                 ),
               )}
@@ -382,7 +393,7 @@ function TaskTimelineViewComponent({
                   cIdx === 0,
                   cIdx === subTasks.length - 1,
                   true,
-                  undefined,
+                  getChildMissedReason(child),
                   depth + 1,
                 ),
               )}
@@ -444,7 +455,13 @@ function TaskTimelineViewComponent({
 
               <View style={styles.eventChildrenWrap}>
                 {children.map((child, idx) =>
-                  renderNodeRow(child, idx === 0, idx === children.length - 1, true),
+                  renderNodeRow(
+                    child,
+                    idx === 0,
+                    idx === children.length - 1,
+                    true,
+                    getChildMissedReason(child),
+                  ),
                 )}
               </View>
             </View>
