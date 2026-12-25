@@ -832,3 +832,19 @@
 - **Changes:** Added `formatFriendlyUpdateError` in `updateService.ts` to replace raw native `ExpoUpdates` / `EAI_NODATA` / `android_getaddrinfo` errors with clear offline, timeout, and server-unavailable messages across both `checkForOtaUpdate` and `downloadAndApplyOtaUpdate`.
 - **Files:** `apps/mobile/src/services/updateService.ts`.
 - **Verification:** `cd apps/mobile && npm run typecheck && npm run lint && npm test` (0 errors, 25/25 Vitest passed).
+
+## 2026-12-25 — 30-Day Retention for One-Time Done Tasks & Overdue One-Time Swipe Fix
+- **Investigation findings:**
+  - No code anywhere in `apps/mobile/` or `apps/api/` ever mutates `repeat_frequency` from `"none"` to `"daily"`.
+  - Two real UX/logic bugs made overdue one-time tasks appear to behave like daily tasks:
+    1. Swiping right on an overdue **one-time** task showed **`Confirm`**, which only acknowledged it for `todayYmd` (`acknowledgedMissedIds`) without marking it Done — so the next day it returned to **Missed · Broken Chain** like a repeating daily task.
+    2. A completed **one-time** child task linked under a completed **recurring** (`Daily`) parent task was nested inside **`Done · Today` ("Resets next cycle")** instead of **`One-Time Done`**.
+- **Changes:**
+  - Added `ONE_TIME_DONE_RETENTION_DAYS = 30` and `isOneTimeDoneExpired()` in `apps/mobile/src/utils/taskRetention.ts` with unit tests in `apps/mobile/src/__tests__/taskRetention.test.ts`.
+  - Added `pruneExpiredOneTimeDoneTasks()` in `apps/mobile/src/services/localDb.ts` (runs once per day in `dbListItems`): soft-deletes completed one-time tasks aged 30+ days and writes a tombstone to `deleted_items` for Cloud Sync, while keeping `captured_items` metadata and all `task_completions` rows intact so the Activity Heatmap and analytics history remain accurate.
+  - Updated `apps/mobile/src/components/TaskTimelineView.tsx`:
+    - Overdue **one-time** tasks now swipe right directly to **`Done`** (while recurring missed tasks keep **`Confirm`**).
+    - Dynamic header hint in `Missed · Broken Chain` (`Swipe right to mark Done` / `Swipe right to confirm` / `Swipe right: Done / Confirm`).
+    - Completed one-time child tasks are no longer nested inside a recurring parent's `Done · Today` section.
+    - Added `Auto-deletes after 30d` hint on the collapsed `One-Time Done` header.
+- **Verification:** `npm run typecheck`, `npm run lint`, `npm test` (29/29 passed), and `npx expo export --platform android`.

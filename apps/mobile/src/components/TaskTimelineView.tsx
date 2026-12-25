@@ -112,7 +112,12 @@ function TaskTimelineViewComponent({
         nestedActiveChildIds.add(t.id);
       } else if (t.is_completed && doneTaskById.has(t.linked_task_id)) {
         const parentTask = doneTaskById.get(t.linked_task_id);
-        if (parentTask?.linked_task_id === t.id) {
+        if (!parentTask || parentTask.linked_task_id === t.id) {
+          continue;
+        }
+        // Keep one-time completed tasks inside "One-Time Done" instead of nesting
+        // them under a recurring parent's "Done · Today (Resets next cycle)" section.
+        if (t.repeat_frequency === "none" && parentTask.repeat_frequency !== "none") {
           continue;
         }
         const list = doneChildMap.get(t.linked_task_id) ?? [];
@@ -250,6 +255,10 @@ function TaskTimelineViewComponent({
     depth = 0,
   ): React.JSX.Element => {
     const isMissed = Boolean(missedReason);
+    // For recurring missed tasks, swiping right confirms the missed cycle (so today's
+    // active cycle can be done separately). For one-time overdue tasks, swiping right
+    // marks them Done immediately so they never bounce back to Missed the next day.
+    const isRecurringMissed = isMissed && task.repeat_frequency !== "none";
     const nodeColor = getTaskNodeColor(task, isMissed);
     const source = imageSources[task.id] ?? null;
     const subTasks =
@@ -282,10 +291,12 @@ function TaskTimelineViewComponent({
           imageSource={source}
           selectionMode={selectionMode}
           selected={selectedIds?.has(task.id) ?? false}
-          swipeRightLabel={isMissed ? "Confirm" : "Done"}
-          swipeRightColor={isMissed ? COLORS.primary : COLORS.doneGreen}
+          swipeRightLabel={isRecurringMissed ? "Confirm" : "Done"}
+          swipeRightColor={isRecurringMissed ? COLORS.primary : COLORS.doneGreen}
           onSwipeRight={
-            isMissed && onAcknowledgeMissed ? () => onAcknowledgeMissed(task) : undefined
+            isRecurringMissed && onAcknowledgeMissed
+              ? () => onAcknowledgeMissed(task)
+              : undefined
           }
           onStartTimer={onStartTimer ? () => onStartTimer(task) : undefined}
           onPressCard={() => onPressItem(task)}
@@ -422,7 +433,13 @@ function TaskTimelineViewComponent({
                 Missed · Broken Chain ({missedTasks.length})
               </Text>
             </View>
-            <Text style={styles.missedSubHint}>Swipe right to confirm</Text>
+            <Text style={styles.missedSubHint}>
+              {missedTasks.every(({ task }) => task.repeat_frequency === "none")
+                ? "Swipe right to mark Done"
+                : missedTasks.every(({ task }) => task.repeat_frequency !== "none")
+                  ? "Swipe right to confirm"
+                  : "Swipe right: Done / Confirm"}
+            </Text>
           </View>
           {missedTasks.map(({ task, reason }, idx) =>
             renderNodeRow(task, idx === 0, idx === missedTasks.length - 1, false, reason),
@@ -511,6 +528,9 @@ function TaskTimelineViewComponent({
               </Text>
             </View>
             <View style={styles.oneTimeDoneRight}>
+              {!showOneTimeDone ? (
+                <Text style={styles.doneHintText}>Auto-deletes after 30d</Text>
+              ) : null}
               {showOneTimeDone && !selectionMode && onClearDone ? (
                 <Pressable
                   style={styles.clearDoneBtn}

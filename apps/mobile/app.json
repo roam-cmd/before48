@@ -63,10 +63,11 @@
       "expo-sqlite"
     ],
     "extra": {
-      "releaseLabel": "v1.0.27",
+      "releaseLabel": "v1.0.28",
       "releaseNotes": [
-        "Friendly offline and timeout messages when checking for app updates without Wi-Fi or mobile data",
-        "Removed raw native error codes from the update check dialog"
+        "Completed one-time tasks now auto-delete from the One-Time Done section after 30 days while keeping your Activity Heatmap history",
+        "Overdue one-time tasks now swipe right directly to Done so they never bounce back to Missed the next day",
+        "Completed one-time sub-tasks always stay in One-Time Done instead of nesting under a recurring parent's Done · Today section"
       ],
       "eas": {
         "projectId": "2b829575-2035-4233-b850-f51f75e23784"

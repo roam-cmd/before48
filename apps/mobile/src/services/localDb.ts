@@ -16,6 +16,10 @@ import type {
 } from "../types/api";
 import { toLocalDateKey } from "../utils/calendarUtils";
 import { getDeviceTimezone } from "../utils/dateUtils";
+import {
+  isOneTimeDoneExpired,
+  ONE_TIME_DONE_RETENTION_DAYS,
+} from "../utils/taskRetention";
 
 interface ItemRow {
   id: string;
@@ -70,6 +74,7 @@ interface AnalyticsItemRow {
 
 let dbPromise: Promise<SQLite.SQLiteDatabase> | null = null;
 let lastResetSyncDateYmd: string | null = null;
+let lastPruneDateYmd: string | null = null;
 
 export async function warmupLocalDb(): Promise<void> {
   await getDb();
@@ -327,6 +332,80 @@ async function syncRecurringTaskResets(
   );
 }
 
+/**
+ * Soft-deletes completed one-time tasks older than 30 days so the One-Time Done
+ * section stays clean while preserving `captured_items` metadata and all
+ * `task_completions` records for the Activity Heatmap and analytics history.
+ */
+async function pruneExpiredOneTimeDoneTasks(
+  db: SQLite.SQLiteDatabase,
+  items: ItemResponse[],
+): Promise<ItemResponse[]> {
+  const candidates = items.filter(
+    (item) =>
+      item.item_type === "task" &&
+      item.is_completed &&
+      item.repeat_frequency === "none",
+  );
+  if (candidates.length === 0) {
+    return items;
+  }
+
+  const todayYmd = toLocalDateKey(new Date());
+  if (lastPruneDateYmd === todayYmd) {
+    return items;
+  }
+
+  const compRows = await db.getAllAsync<CompletionRow>(
+    "SELECT item_id, completed_date FROM task_completions",
+  );
+  const latestByItem = new Map<string, string>();
+  for (const row of compRows) {
+    const prev = latestByItem.get(row.item_id);
+    if (!prev || row.completed_date > prev) {
+      latestByItem.set(row.item_id, row.completed_date);
+    }
+  }
+
+  const expiredIds = new Set<string>();
+  for (const item of candidates) {
+    const completedOn =
+      latestByItem.get(item.id) ?? toLocalDateKey(new Date(item.updated_at));
+    if (isOneTimeDoneExpired(completedOn, todayYmd, ONE_TIME_DONE_RETENTION_DAYS)) {
+      expiredIds.add(item.id);
+    }
+  }
+
+  if (expiredIds.size > 0) {
+    const nowIso = new Date().toISOString();
+    await db.withTransactionAsync(async () => {
+      for (const itemId of expiredIds) {
+        await db.runAsync(
+          "UPDATE captured_items SET linked_task_id = NULL WHERE linked_task_id = ?",
+          itemId,
+        );
+        await db.runAsync(
+          "UPDATE captured_items SET deleted_at = ?, updated_at = ? WHERE id = ?",
+          nowIso,
+          nowIso,
+          itemId,
+        );
+        await db.runAsync(
+          "INSERT OR REPLACE INTO deleted_items (id, deleted_at) VALUES (?, ?)",
+          itemId,
+          nowIso,
+        );
+      }
+    });
+  }
+
+  lastPruneDateYmd = todayYmd;
+  if (expiredIds.size === 0) {
+    return items;
+  }
+  return items.filter((item) => !expiredIds.has(item.id));
+}
+
 export async function dbListItems(params?: {
   itemType?: ItemType;
   includeCanceled?: boolean;
@@ -348,7 +427,8 @@ export async function dbListItems(params?: {
     `SELECT * FROM captured_items ${whereSql} ORDER BY created_at DESC`,
     ...args,
   );
-  const mapped = await syncRecurringTaskResets(db, rows.map(rowToItemResponse));
+  const resetSynced = await syncRecurringTaskResets(db, rows.map(rowToItemResponse));
+  const mapped = await pruneExpiredOneTimeDoneTasks(db, resetSynced);
   return { items: mapped, total: mapped.length };
 }
 
@@ -788,6 +868,7 @@ export async function dbRestoreItem(itemId: string): Promise<ItemResponse> {
     await db.runAsync("DELETE FROM deleted_items WHERE id = ?", itemId);
   });
   lastResetSyncDateYmd = null;
+  lastPruneDateYmd = null;
   return dbGetItem(itemId);
 }
 
@@ -810,6 +891,7 @@ export async function dbRestoreItemsBulk(
     }
   });
   lastResetSyncDateYmd = null;
+  lastPruneDateYmd = null;
   return { restored_count: itemIds.length };
 }
 
@@ -985,6 +1067,7 @@ export async function dbApplySyncSnapshot(
     }
   });
   lastResetSyncDateYmd = null;
+  lastPruneDateYmd = null;
 }
 
 function heatLevel(count: number): number {
