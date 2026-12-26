@@ -28,6 +28,7 @@ import {
   extractScreenshotPreview,
   getAnalytics,
   listItems,
+  restoreItemsBulk,
   type ScreenshotAssetInput,
   updateItem,
 } from "../api/client";
@@ -982,12 +983,15 @@ export function HomeScreen({ navigation }: Props): React.JSX.Element {
   }, [selectableItems, selectedIds]);
 
   const executeBulkDelete = useCallback(
-    async (idsToDelete: string[], label: string) => {
+    async (idsToDelete: string[], label: string, options?: { allowUndo?: boolean }) => {
+      const allowUndo = options?.allowUndo ?? false;
       setBulkBusy(true);
       try {
         await bulkDeleteItems(idsToDelete);
         for (const id of idsToDelete) {
-          deleteLocalProof(id);
+          if (!allowUndo) {
+            deleteLocalProof(id);
+          }
           await cancelItemNotification(id);
         }
         setDialog(null);
@@ -996,6 +1000,32 @@ export function HomeScreen({ navigation }: Props): React.JSX.Element {
         setToast({
           message: `Deleted ${idsToDelete.length} ${label}`,
           icon: "trash-outline",
+          actionLabel: allowUndo ? "Undo" : undefined,
+          onAction: allowUndo
+            ? () => {
+                void restoreItemsBulk(idsToDelete)
+                  .then(() => loadFeed(true))
+                  .then(() => {
+                    setToast({
+                      message: `Restored ${idsToDelete.length} ${label}`,
+                      icon: "arrow-undo",
+                    });
+                  })
+                  .catch((err) => {
+                    setDialog({
+                      title: "Restore Failed",
+                      message:
+                        err instanceof Error
+                          ? err.message
+                          : "Could not restore cleared tasks.",
+                      tone: "warning",
+                      confirmLabel: "OK",
+                      cancelLabel: null,
+                      onConfirm: () => setDialog(null),
+                    });
+                  });
+              }
+            : undefined,
         });
       } catch (err) {
         setDialog({
@@ -1038,11 +1068,12 @@ export function HomeScreen({ navigation }: Props): React.JSX.Element {
       const noun = ids.length === 1 ? "completed task" : "completed tasks";
       setDialog({
         title: `Clear ${ids.length} ${noun}?`,
-        message: "Completed tasks in the Done section will be permanently deleted.",
+        message:
+          "Completed tasks will be removed from One-Time Done. You can tap Undo right after or restore them from Settings → Recently Deleted.",
         tone: "destructive",
         confirmLabel: "Clear Done",
         cancelLabel: "Cancel",
-        onConfirm: () => void executeBulkDelete(ids, noun),
+        onConfirm: () => void executeBulkDelete(ids, noun, { allowUndo: true }),
       });
     },
     [executeBulkDelete],

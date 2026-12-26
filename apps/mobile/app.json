@@ -63,11 +63,11 @@
       "expo-sqlite"
     ],
     "extra": {
-      "releaseLabel": "v1.0.28",
+      "releaseLabel": "v1.0.29",
       "releaseNotes": [
-        "Completed one-time tasks now auto-delete from the One-Time Done section after 30 days while keeping your Activity Heatmap history",
-        "Overdue one-time tasks now swipe right directly to Done so they never bounce back to Missed the next day",
-        "Completed one-time sub-tasks always stay in One-Time Done instead of nesting under a recurring parent's Done · Today section"
+        "Added Undo when clearing completed tasks from One-Time Done, plus a swipe-left Undo hint inside the expanded section",
+        "Overdue one-time tasks now stay in One-Time with an Overdue label and Move to Today button instead of entering Missed · Broken Chain",
+        "Prevented the next-day bounce-back that made overdue one-time tasks look like daily tasks"
       ],
       "eas": {
         "projectId": "2b829575-2035-4233-b850-f51f75e23784"

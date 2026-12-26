@@ -848,3 +848,10 @@
     - Completed one-time child tasks are no longer nested inside a recurring parent's `Done · Today` section.
     - Added `Auto-deletes after 30d` hint on the collapsed `One-Time Done` header.
 - **Verification:** `npm run typecheck`, `npm run lint`, `npm test` (29/29 passed), and `npx expo export --platform android`.
+
+## 2026-12-26 — Undo for One-Time Done Clear & Overdue One-Time Tasks Stay in One-Time
+- **Changes:**
+  - **Undo for `One-Time Done` clear (`HomeScreen.tsx`, `TaskTimelineView.tsx`):** Added `{ allowUndo: true }` option to `executeBulkDelete` when invoked by `confirmClearDoneTasks`: keeps local proof images intact, displays an **Undo** toast backed by `restoreItemsBulk(ids)`, and notes Settings → Recently Deleted as a fallback. Added a `← Swipe left on a task to Undo` hint when `One-Time Done` is expanded.
+  - **Overdue one-time tasks stay in `ONE-TIME` (`TaskTimelineView.tsx`):** Removed overdue one-time tasks (`repeat_frequency === "none"`) from `Missed · Broken Chain` (no Confirm swipe, no special auto-Done swipe). Only recurring tasks appear in `Missed · Broken Chain`. Overdue one-time tasks stay in `ONE-TIME` with an amber **Overdue** label and **Move to Today** pill — eliminating the next-day bounce-back trap that felt like a daily task.
+- **Files:** `apps/mobile/src/screens/HomeScreen.tsx`, `apps/mobile/src/components/TaskTimelineView.tsx`.
+- **Verification:** `cd apps/mobile && npm run typecheck && npm run lint && npm test` (0 errors, 29/29 Vitest passed).

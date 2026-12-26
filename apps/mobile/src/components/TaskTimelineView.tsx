@@ -152,9 +152,13 @@ function TaskTimelineViewComponent({
         continue;
       }
 
+      const isRecurring = task.repeat_frequency !== "none";
       const explicitReason = reasons[task.id];
       const isAcknowledged = acknowledgedMissedIds?.has(task.id) ?? false;
-      if (!isAcknowledged && (explicitReason || isItemOverdue(task))) {
+      // Only recurring tasks go into "Missed · Broken Chain" with a Confirm swipe.
+      // Overdue one-time tasks stay in ONE-TIME with an "Overdue" label so they never
+      // bounce back into Missed the next day or look like a daily task.
+      if (isRecurring && !isAcknowledged && (explicitReason || isItemOverdue(task))) {
         missed.push({
           task,
           reason: explicitReason ?? "Overdue",
@@ -236,7 +240,11 @@ function TaskTimelineViewComponent({
     missedTasks.length > 0 || linkedGroups.length > 0 || activeSections.length > 0;
 
   const getChildMissedReason = (child: ItemResponse): string | undefined => {
-    if (child.is_completed || acknowledgedMissedIds?.has(child.id)) {
+    if (
+      child.is_completed ||
+      child.repeat_frequency === "none" ||
+      acknowledgedMissedIds?.has(child.id)
+    ) {
       return undefined;
     }
     const explicitReason = missedTaskReasons?.[child.id];
@@ -255,10 +263,8 @@ function TaskTimelineViewComponent({
     depth = 0,
   ): React.JSX.Element => {
     const isMissed = Boolean(missedReason);
-    // For recurring missed tasks, swiping right confirms the missed cycle (so today's
-    // active cycle can be done separately). For one-time overdue tasks, swiping right
-    // marks them Done immediately so they never bounce back to Missed the next day.
-    const isRecurringMissed = isMissed && task.repeat_frequency !== "none";
+    const isOneTimeOverdue =
+      !task.is_completed && task.repeat_frequency === "none" && isItemOverdue(task);
     const nodeColor = getTaskNodeColor(task, isMissed);
     const source = imageSources[task.id] ?? null;
     const subTasks =
@@ -274,16 +280,23 @@ function TaskTimelineViewComponent({
               <Ionicons name="warning-outline" size={11} color={COLORS.killSwitchRed} />
               <Text style={styles.missedReasonText}>{missedReason}</Text>
             </View>
-            {task.repeat_frequency === "none" && onMoveToToday ? (
-              <Pressable
-                style={styles.moveTodayBtn}
-                onPress={() => onMoveToToday(task)}
-                hitSlop={6}
-              >
-                <Ionicons name="today-outline" size={11} color={COLORS.accent} />
-                <Text style={styles.moveTodayText}>Move to Today</Text>
-              </Pressable>
-            ) : null}
+          </View>
+        ) : isOneTimeOverdue && onMoveToToday ? (
+          <View style={styles.missedReasonRow}>
+            <View style={styles.missedReasonLeft}>
+              <Ionicons name="warning-outline" size={11} color={COLORS.overdueAmber} />
+              <Text style={[styles.missedReasonText, { color: COLORS.overdueAmber }]}>
+                {missedTaskReasons?.[task.id] ?? "Overdue"}
+              </Text>
+            </View>
+            <Pressable
+              style={styles.moveTodayBtn}
+              onPress={() => onMoveToToday(task)}
+              hitSlop={6}
+            >
+              <Ionicons name="today-outline" size={11} color={COLORS.accent} />
+              <Text style={styles.moveTodayText}>Move to Today</Text>
+            </Pressable>
           </View>
         ) : null}
         <SwipeableTaskCard
@@ -291,10 +304,10 @@ function TaskTimelineViewComponent({
           imageSource={source}
           selectionMode={selectionMode}
           selected={selectedIds?.has(task.id) ?? false}
-          swipeRightLabel={isRecurringMissed ? "Confirm" : "Done"}
-          swipeRightColor={isRecurringMissed ? COLORS.primary : COLORS.doneGreen}
+          swipeRightLabel={isMissed ? "Confirm" : "Done"}
+          swipeRightColor={isMissed ? COLORS.primary : COLORS.doneGreen}
           onSwipeRight={
-            isRecurringMissed && onAcknowledgeMissed
+            isMissed && onAcknowledgeMissed
               ? () => onAcknowledgeMissed(task)
               : undefined
           }
@@ -433,13 +446,7 @@ function TaskTimelineViewComponent({
                 Missed · Broken Chain ({missedTasks.length})
               </Text>
             </View>
-            <Text style={styles.missedSubHint}>
-              {missedTasks.every(({ task }) => task.repeat_frequency === "none")
-                ? "Swipe right to mark Done"
-                : missedTasks.every(({ task }) => task.repeat_frequency !== "none")
-                  ? "Swipe right to confirm"
-                  : "Swipe right: Done / Confirm"}
-            </Text>
+            <Text style={styles.missedSubHint}>Swipe right to confirm</Text>
           </View>
           {missedTasks.map(({ task, reason }, idx) =>
             renderNodeRow(task, idx === 0, idx === missedTasks.length - 1, false, reason),
@@ -550,11 +557,17 @@ function TaskTimelineViewComponent({
               />
             </View>
           </Pressable>
-          {showOneTimeDone
-            ? oneTimeDoneTasks.map((task, idx) =>
+          {showOneTimeDone ? (
+            <>
+              <View style={styles.swipeHintRow}>
+                <Ionicons name="arrow-back" size={12} color={COLORS.accent} />
+                <Text style={styles.swipeHintText}>Swipe left on a task to Undo</Text>
+              </View>
+              {oneTimeDoneTasks.map((task, idx) =>
                 renderNodeRow(task, idx === 0, idx === oneTimeDoneTasks.length - 1, false),
-              )
-            : null}
+              )}
+            </>
+          ) : null}
         </View>
       ) : null}
     </View>
