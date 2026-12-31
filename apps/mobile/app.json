@@ -63,11 +63,11 @@
       "expo-sqlite"
     ],
     "extra": {
-      "releaseLabel": "v1.0.29",
+      "releaseLabel": "v1.0.30",
       "releaseNotes": [
-        "Added Undo when clearing completed tasks from One-Time Done, plus a swipe-left Undo hint inside the expanded section",
-        "Overdue one-time tasks now stay in One-Time with an Overdue label and Move to Today button instead of entering Missed · Broken Chain",
-        "Prevented the next-day bounce-back that made overdue one-time tasks look like daily tasks"
+        "Faster screen switching and smoother scrolling with cached local screenshots and settings",
+        "Lower battery and CPU usage when computing Progress analytics and syncing notifications",
+        "Faster, more reliable Cloud Sync and AI extraction on the server"
       ],
       "eas": {
         "projectId": "2b829575-2035-4233-b850-f51f75e23784"

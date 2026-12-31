@@ -147,10 +147,14 @@ def sync_account_data(
                 session.add(existing)
 
     # 3. Merge task completions (append-only union per (item_id, completed_date))
-    existing_comps = list(
-        session.exec(select(TaskCompletion).where(TaskCompletion.user_id == user_id)).all()
+    # Fetch only key tuples instead of instantiating full ORM rows for dedup.
+    comp_keys = set(
+        session.exec(
+            select(TaskCompletion.item_id, TaskCompletion.completed_date).where(
+                TaskCompletion.user_id == user_id
+            )
+        ).all()
     )
-    comp_keys = {(c.item_id, c.completed_date) for c in existing_comps}
     tombstone_ids = {row.id for row in by_id.values() if row.deleted_at is not None}
 
     for inc_comp in payload.completions:
@@ -166,12 +170,11 @@ def sync_account_data(
                 completed_at=_as_utc(inc_comp.completed_at) or now,
             )
             session.add(row)
-            existing_comps.append(row)
             comp_keys.add(key)
 
     session.commit()
 
-    # Reload canonical items & completions (filtered to delta when `since` is provided)
+    # Reload canonical items & completions (filtered to delta in SQL when `since` is provided)
     since_utc = _as_utc(payload.since)
     all_rows = list(
         session.exec(select(CapturedItem).where(CapturedItem.user_id == user_id)).all()
@@ -192,14 +195,16 @@ def sync_account_data(
                     SyncTombstonePayload(id=r.id, deleted_at=row_deleted)
                 )
 
+    comp_stmt = select(TaskCompletion).where(TaskCompletion.user_id == user_id)
+    if since_utc is not None:
+        comp_stmt = comp_stmt.where(TaskCompletion.completed_at >= since_utc)
     final_comps = [
         SyncCompletionPayload(
             item_id=c.item_id,
             completed_date=c.completed_date,
             completed_at=_as_utc(c.completed_at) or now,
         )
-        for c in existing_comps
-        if since_utc is None or (_as_utc(c.completed_at) or now) >= since_utc
+        for c in session.exec(comp_stmt).all()
     ]
 
     return SyncResponse(

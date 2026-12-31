@@ -24,9 +24,13 @@ def _build_engine(database_url: str, sql_echo: bool) -> Engine:
     if normalized.startswith("sqlite"):
         connect_args["check_same_thread"] = False
     else:
-        # Neon suspends idle compute; pre-ping + recycle prevent stale sockets.
+        # Neon suspends idle compute; pre-ping + recycle prevent stale sockets,
+        # and explicit pool limits keep burst requests from hanging indefinitely.
         engine_kwargs["pool_pre_ping"] = True
         engine_kwargs["pool_recycle"] = 300
+        engine_kwargs["pool_size"] = 5
+        engine_kwargs["max_overflow"] = 10
+        engine_kwargs["pool_timeout"] = 15
     return create_engine(normalized, connect_args=connect_args, **engine_kwargs)
 
 

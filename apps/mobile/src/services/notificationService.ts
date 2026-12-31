@@ -316,15 +316,17 @@ export async function syncAllScheduledItemNotifications(
 
   for (const item of items) {
     activeItemIds.add(item.id);
-    const shouldHaveAlert =
-      item.item_type === "kill_switch"
-        ? computeKillSwitchSchedule(item, now).kind === "scheduled_48h" ||
-          computeKillSwitchSchedule(item, now).kind === "urgent"
-        : item.item_type === "event"
-          ? computeEventReminderSchedule(item, now).kind === "scheduled_3d" ||
-            computeEventReminderSchedule(item, now).kind === "soon"
-          : computeTaskDeadlineSchedule(item, now).kind === "scheduled_24h" ||
-            computeTaskDeadlineSchedule(item, now).kind === "urgent";
+    let shouldHaveAlert: boolean;
+    if (item.item_type === "kill_switch") {
+      const ksKind = computeKillSwitchSchedule(item, now).kind;
+      shouldHaveAlert = ksKind === "scheduled_48h" || ksKind === "urgent";
+    } else if (item.item_type === "event") {
+      const evKind = computeEventReminderSchedule(item, now).kind;
+      shouldHaveAlert = evKind === "scheduled_3d" || evKind === "soon";
+    } else {
+      const tkKind = computeTaskDeadlineSchedule(item, now).kind;
+      shouldHaveAlert = tkKind === "scheduled_24h" || tkKind === "urgent";
+    }
 
     const existingId = map[item.id];
     const hasPendingInOs = Boolean(existingId && scheduledIds.has(existingId));

@@ -19,6 +19,24 @@ from app.services.vision.prompts import strip_markdown_json_fences
 
 _DURATION_TOKEN_RE = re.compile(r"(\d+(?:\.\d+)?)(ms|s|m|h|d)")
 _PACIFIC_TZ = ZoneInfo("America/Los_Angeles")
+_SHARED_VISION_CLIENT: httpx.AsyncClient | None = None
+
+
+def _get_shared_vision_client() -> httpx.AsyncClient:
+    global _SHARED_VISION_CLIENT
+    if _SHARED_VISION_CLIENT is None or _SHARED_VISION_CLIENT.is_closed:
+        _SHARED_VISION_CLIENT = httpx.AsyncClient(
+            limits=httpx.Limits(max_keepalive_connections=10, max_connections=20),
+        )
+    return _SHARED_VISION_CLIENT
+
+
+async def close_vision_http_client() -> None:
+    """Close pooled Vision HTTP connections on graceful application shutdown."""
+    global _SHARED_VISION_CLIENT
+    if _SHARED_VISION_CLIENT is not None and not _SHARED_VISION_CLIENT.is_closed:
+        await _SHARED_VISION_CLIENT.aclose()
+    _SHARED_VISION_CLIENT = None
 
 
 def _parse_duration_seconds(raw: str) -> float | None:
@@ -152,8 +170,12 @@ async def post_vision_json(
 ) -> dict[str, Any]:
     """Send a Vision API request and classify network/HTTP errors consistently."""
     try:
-        async with httpx.AsyncClient(timeout=timeout, transport=transport) as client:
-            response = await client.post(url, headers=headers, json=payload)
+        if transport is None:
+            client = _get_shared_vision_client()
+            response = await client.post(url, headers=headers, json=payload, timeout=timeout)
+        else:
+            async with httpx.AsyncClient(timeout=timeout, transport=transport) as client:
+                response = await client.post(url, headers=headers, json=payload)
     except httpx.TimeoutException as exc:
         raise RetryableVisionError(provider, None, "Upstream request timed out.") from exc
     except httpx.TransportError as exc:

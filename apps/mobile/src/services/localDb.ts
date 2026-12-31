@@ -1153,13 +1153,27 @@ export async function dbGetAnalytics(): Promise<AnalyticsResponse> {
     cursor.setDate(cursor.getDate() - 1);
   }
 
-  // 84-day (12-week) Mon–Sun aligned window ending on Sunday of this week
+  // 84-day (12-week) Mon–Sun aligned window ending on Sunday of this week.
+  // Precompute all 84 day descriptors once instead of allocating 84×N Dates.
   const jsDay = todayMidnight.getDay();
   const daysUntilSunday = jsDay === 0 ? 0 : 7 - jsDay;
   const endSunday = new Date(todayMidnight);
   endSunday.setDate(todayMidnight.getDate() + daysUntilSunday);
   const startMonday = new Date(endSunday);
   startMonday.setDate(endSunday.getDate() - 83);
+  const todayMs = todayMidnight.getTime();
+  const windowDays = Array.from({ length: 84 }, (_, i) => {
+    const date = new Date(startMonday);
+    date.setDate(startMonday.getDate() + i);
+    return {
+      date,
+      ms: date.getTime(),
+      key: toLocalDateKey(date),
+      year: date.getFullYear(),
+      month: date.getMonth(),
+      dayOfMonth: date.getDate(),
+    };
+  });
 
   const missedByDate = new Map<string, number>();
   const missedTaskReasons: Record<string, string> = {};
@@ -1258,29 +1272,32 @@ export async function dbGetAnalytics(): Promise<AnalyticsResponse> {
     }
 
     // Populate historical missed counts per strictly past day in the 84-day window
+    const trackStartMs = trackStart.getTime();
+    const untilMs = untilDay ? untilDay.getTime() : null;
+    const deletedMs = deletedDay ? deletedDay.getTime() : null;
     for (let i = 0; i < 84; i += 1) {
-      const d = new Date(startMonday);
-      d.setDate(startMonday.getDate() + i);
-      if (d.getTime() >= todayMidnight.getTime()) {
+      const wd = windowDays[i];
+      if (wd.ms >= todayMs) {
         break;
       }
-      if (deletedDay && d.getTime() >= deletedDay.getTime()) {
+      if (deletedMs !== null && wd.ms >= deletedMs) {
         break;
       }
-      if (d.getTime() < trackStart.getTime()) {
+      if (wd.ms < trackStartMs) {
         continue;
       }
-      if (untilDay && d.getTime() > untilDay.getTime()) {
+      if (untilMs !== null && wd.ms > untilMs) {
         continue;
       }
-      const key = toLocalDateKey(d);
+      const key = wd.key;
       if (completionKeySet.has(`${item.id}|${key}`)) {
         continue;
       }
+      const d = wd.date;
 
       let wasDue = false;
       if (freq === "none") {
-        wasDue = item.is_completed === 0 && d.getTime() === trackStart.getTime();
+        wasDue = item.is_completed === 0 && wd.ms === trackStartMs;
       } else if (freq === "daily") {
         wasDue = diffCalendarDays(d, trackStart) % interval === 0;
       } else if (freq === "weekly") {
@@ -1301,9 +1318,9 @@ export async function dbGetAnalytics(): Promise<AnalyticsResponse> {
         }
       } else if (freq === "monthly") {
         const monthDiff =
-          (d.getFullYear() - trackStart.getFullYear()) * 12 +
-          (d.getMonth() - trackStart.getMonth());
-        if (monthDiff >= interval && monthDiff % interval === 0 && d.getDate() === trackStart.getDate()) {
+          (wd.year - trackStart.getFullYear()) * 12 +
+          (wd.month - trackStart.getMonth());
+        if (monthDiff >= interval && monthDiff % interval === 0 && wd.dayOfMonth === trackStart.getDate()) {
           let doneInMonth = false;
           if (itemComps) {
             const cycleStart = new Date(d);
@@ -1313,7 +1330,7 @@ export async function dbGetAnalytics(): Promise<AnalyticsResponse> {
               if (
                 compDate &&
                 compDate.getTime() >= cycleStart.getTime() &&
-                compDate.getTime() <= d.getTime()
+                compDate.getTime() <= wd.ms
               ) {
                 doneInMonth = true;
                 break;
@@ -1323,12 +1340,12 @@ export async function dbGetAnalytics(): Promise<AnalyticsResponse> {
           wasDue = !doneInMonth;
         }
       } else if (freq === "yearly") {
-        const yearDiff = d.getFullYear() - trackStart.getFullYear();
+        const yearDiff = wd.year - trackStart.getFullYear();
         if (
           yearDiff >= interval &&
           yearDiff % interval === 0 &&
-          d.getMonth() === trackStart.getMonth() &&
-          d.getDate() === trackStart.getDate()
+          wd.month === trackStart.getMonth() &&
+          wd.dayOfMonth === trackStart.getDate()
         ) {
           let doneInYear = false;
           if (itemComps) {
@@ -1339,7 +1356,7 @@ export async function dbGetAnalytics(): Promise<AnalyticsResponse> {
               if (
                 compDate &&
                 compDate.getTime() >= cycleStart.getTime() &&
-                compDate.getTime() <= d.getTime()
+                compDate.getTime() <= wd.ms
               ) {
                 doneInYear = true;
                 break;
@@ -1362,15 +1379,11 @@ export async function dbGetAnalytics(): Promise<AnalyticsResponse> {
     }
   }
 
-  const heatmap: HeatmapDay[] = [];
-  for (let i = 0; i < 84; i += 1) {
-    const d = new Date(startMonday);
-    d.setDate(startMonday.getDate() + i);
-    const key = toLocalDateKey(d);
-    const count = countsByDate.get(key) ?? 0;
-    const missed = missedByDate.get(key) ?? 0;
-    heatmap.push({ date: key, count, missed, level: heatLevel(count) });
-  }
+  const heatmap: HeatmapDay[] = windowDays.map((wd) => {
+    const count = countsByDate.get(wd.key) ?? 0;
+    const missed = missedByDate.get(wd.key) ?? 0;
+    return { date: wd.key, count, missed, level: heatLevel(count) };
+  });
 
   // Last 7 days bar chart (Done vs. Missed)
   const weeklyBars: WeeklyBar[] = [];

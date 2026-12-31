@@ -11,6 +11,9 @@ ENV PATH="/app/.venv/bin:$PATH"
 
 # APPLICATION
 COPY . .
-RUN mkdir -p /app/uploads
+RUN useradd --create-home --uid 10001 appuser \
+    && mkdir -p /app/uploads \
+    && chown -R appuser:appuser /app
+USER appuser
 
-CMD ["sh", "-c", "alembic upgrade head && uvicorn app.main:app --host 0.0.0.0 --port ${PORT:-8000}"]
+CMD ["sh", "-c", "alembic upgrade head && uvicorn app.main:app --host 0.0.0.0 --port ${PORT:-8000} --proxy-headers --forwarded-allow-ips='*' --timeout-keep-alive 30"]

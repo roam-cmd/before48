@@ -29,6 +29,9 @@ function normalizeOptionalSecret(value: string | null | undefined): string | nul
 let cachedDeviceId: string | null = null;
 let cachedVisionKeys: StoredVisionKeys | null = null;
 let cachedTutorialCompleted: boolean | null = null;
+let cachedApiBaseUrlOverride: string | null | undefined;
+let cachedNotificationMap: Record<string, string> | null = null;
+let cachedAckMissed: { date: string; ids: string[] } | null | undefined;
 
 export async function warmupSecureStorage(): Promise<void> {
   await Promise.all([
@@ -103,12 +106,17 @@ export function getEnvApiBaseUrl(): string {
 }
 
 export async function getApiBaseUrlOverride(): Promise<string | null> {
+  if (cachedApiBaseUrlOverride !== undefined) {
+    return cachedApiBaseUrlOverride;
+  }
   const stored = await SecureStore.getItemAsync(API_BASE_URL_OVERRIDE_KEY);
-  return normalizeOptionalSecret(stored);
+  cachedApiBaseUrlOverride = normalizeOptionalSecret(stored);
+  return cachedApiBaseUrlOverride;
 }
 
 export async function saveApiBaseUrlOverride(url: string | null): Promise<void> {
   const normalized = normalizeOptionalSecret(url)?.replace(/\/+$/, "") ?? null;
+  cachedApiBaseUrlOverride = normalized;
   if (normalized === null) {
     await SecureStore.deleteItemAsync(API_BASE_URL_OVERRIDE_KEY);
   } else {
@@ -122,13 +130,18 @@ export async function getApiBaseUrl(): Promise<string> {
 }
 
 export async function getNotificationMap(): Promise<Record<string, string>> {
+  if (cachedNotificationMap !== null) {
+    return { ...cachedNotificationMap };
+  }
   const raw = await SecureStore.getItemAsync(NOTIFICATION_MAP_KEY);
   if (!raw) {
+    cachedNotificationMap = {};
     return {};
   }
   try {
     const parsed: unknown = JSON.parse(raw);
     if (typeof parsed !== "object" || parsed === null || Array.isArray(parsed)) {
+      cachedNotificationMap = {};
       return {};
     }
     const result: Record<string, string> = {};
@@ -137,8 +150,10 @@ export async function getNotificationMap(): Promise<Record<string, string>> {
         result[k] = v;
       }
     }
-    return result;
+    cachedNotificationMap = result;
+    return { ...result };
   } catch {
+    cachedNotificationMap = {};
     return {};
   }
 }
@@ -153,6 +168,7 @@ export async function setScheduledNotificationId(
   } else {
     current[itemId] = notificationId;
   }
+  cachedNotificationMap = current;
   await SecureStore.setItemAsync(NOTIFICATION_MAP_KEY, JSON.stringify(current));
 }
 
@@ -175,8 +191,15 @@ export async function setTutorialCompleted(completed: boolean): Promise<void> {
 }
 
 export async function getAcknowledgedMissedTaskIds(todayYmd: string): Promise<string[]> {
+  if (cachedAckMissed !== undefined) {
+    if (cachedAckMissed && cachedAckMissed.date === todayYmd) {
+      return [...cachedAckMissed.ids];
+    }
+    return [];
+  }
   const raw = await SecureStore.getItemAsync(ACK_MISSED_TASKS_KEY);
   if (!raw) {
+    cachedAckMissed = null;
     return [];
   }
   try {
@@ -186,16 +209,20 @@ export async function getAcknowledgedMissedTaskIds(todayYmd: string): Promise<st
       parsed !== null &&
       "date" in parsed &&
       "ids" in parsed &&
-      (parsed as { date: unknown }).date === todayYmd &&
+      typeof (parsed as { date: unknown }).date === "string" &&
       Array.isArray((parsed as { ids: unknown }).ids)
     ) {
-      return (parsed as { ids: unknown[] }).ids.filter(
+      const dateStr = (parsed as { date: string }).date;
+      const ids = (parsed as { ids: unknown[] }).ids.filter(
         (id): id is string => typeof id === "string" && id.length > 0,
       );
+      cachedAckMissed = { date: dateStr, ids };
+      return dateStr === todayYmd ? [...ids] : [];
     }
   } catch {
     // Ignore malformed cache.
   }
+  cachedAckMissed = null;
   return [];
 }
 
@@ -203,6 +230,7 @@ export async function saveAcknowledgedMissedTaskIds(
   todayYmd: string,
   ids: string[],
 ): Promise<void> {
+  cachedAckMissed = { date: todayYmd, ids: [...ids] };
   await SecureStore.setItemAsync(
     ACK_MISSED_TASKS_KEY,
     JSON.stringify({ date: todayYmd, ids }),

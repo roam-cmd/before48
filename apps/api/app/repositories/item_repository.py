@@ -2,6 +2,8 @@ import uuid
 from datetime import UTC, date, datetime
 from zoneinfo import ZoneInfo, ZoneInfoNotFoundError
 
+from sqlalchemy import delete as sa_delete
+from sqlalchemy import update as sa_update
 from sqlmodel import Session, select
 
 from app.models.completion import TaskCompletion
@@ -88,7 +90,7 @@ class ItemRepository:
                 latest_by_item[row.item_id] = parsed
 
         current_utc = now_utc or datetime.now(UTC)
-        changed = False
+        changed_items: list[CapturedItem] = []
         for item in candidates:
             try:
                 tz = ZoneInfo(item.timezone or "UTC")
@@ -108,11 +110,11 @@ class ItemRepository:
                 item.is_completed = False
                 item.updated_at = current_utc
                 self.session.add(item)
-                changed = True
+                changed_items.append(item)
 
-        if changed:
+        if changed_items:
             self.session.commit()
-            for item in candidates:
+            for item in changed_items:
                 self.session.refresh(item)
         return items
 
@@ -182,34 +184,36 @@ class ItemRepository:
 
     def delete(self, item: CapturedItem) -> None:
         if item.item_type == ItemType.EVENT:
-            linked_stmt = select(CapturedItem).where(
-                CapturedItem.device_id == item.device_id,
-                CapturedItem.linked_event_id == item.id,
+            self.session.exec(
+                sa_update(CapturedItem)
+                .where(
+                    CapturedItem.device_id == item.device_id,
+                    CapturedItem.linked_event_id == item.id,
+                )
+                .values(linked_event_id=None)
             )
-            for child in self.session.exec(linked_stmt).all():
-                child.linked_event_id = None
-                self.session.add(child)
         elif item.item_type == ItemType.TASK:
-            linked_task_stmt = select(CapturedItem).where(
-                CapturedItem.device_id == item.device_id,
-                CapturedItem.linked_task_id == item.id,
+            self.session.exec(
+                sa_update(CapturedItem)
+                .where(
+                    CapturedItem.device_id == item.device_id,
+                    CapturedItem.linked_task_id == item.id,
+                )
+                .values(linked_task_id=None)
             )
-            for child in self.session.exec(linked_task_stmt).all():
-                child.linked_task_id = None
-                self.session.add(child)
-        comp_stmt = select(TaskCompletion).where(
-            TaskCompletion.device_id == item.device_id,
-            TaskCompletion.item_id == item.id,
+        self.session.exec(
+            sa_delete(TaskCompletion).where(
+                TaskCompletion.device_id == item.device_id,
+                TaskCompletion.item_id == item.id,
+            )
         )
-        for comp in self.session.exec(comp_stmt).all():
-            self.session.delete(comp)
         self.session.delete(item)
         self.session.commit()
 
     def delete_many_by_ids(self, device_id: str, item_ids: list[uuid.UUID]) -> int:
         rows = list(
             self.session.exec(
-                select(CapturedItem).where(
+                select(CapturedItem.id, CapturedItem.item_type).where(
                     CapturedItem.device_id == device_id,
                     CapturedItem.id.in_(item_ids),  # type: ignore[union-attr]
                 )
@@ -217,32 +221,38 @@ class ItemRepository:
         )
         if not rows:
             return 0
-        deleted_ids = [row.id for row in rows]
-        event_ids = [row.id for row in rows if row.item_type == ItemType.EVENT]
+        deleted_ids = [row_id for row_id, _ in rows]
+        event_ids = [row_id for row_id, rtype in rows if rtype == ItemType.EVENT]
         if event_ids:
-            linked_stmt = select(CapturedItem).where(
-                CapturedItem.device_id == device_id,
-                CapturedItem.linked_event_id.in_(event_ids),  # type: ignore[union-attr]
+            self.session.exec(
+                sa_update(CapturedItem)
+                .where(
+                    CapturedItem.device_id == device_id,
+                    CapturedItem.linked_event_id.in_(event_ids),  # type: ignore[union-attr]
+                )
+                .values(linked_event_id=None)
             )
-            for child in self.session.exec(linked_stmt).all():
-                child.linked_event_id = None
-                self.session.add(child)
-        task_ids = [row.id for row in rows if row.item_type == ItemType.TASK]
+        task_ids = [row_id for row_id, rtype in rows if rtype == ItemType.TASK]
         if task_ids:
-            linked_task_stmt = select(CapturedItem).where(
-                CapturedItem.device_id == device_id,
-                CapturedItem.linked_task_id.in_(task_ids),  # type: ignore[union-attr]
+            self.session.exec(
+                sa_update(CapturedItem)
+                .where(
+                    CapturedItem.device_id == device_id,
+                    CapturedItem.linked_task_id.in_(task_ids),  # type: ignore[union-attr]
+                )
+                .values(linked_task_id=None)
             )
-            for child in self.session.exec(linked_task_stmt).all():
-                child.linked_task_id = None
-                self.session.add(child)
-        comp_stmt = select(TaskCompletion).where(
-            TaskCompletion.device_id == device_id,
-            TaskCompletion.item_id.in_(deleted_ids),  # type: ignore[union-attr]
+        self.session.exec(
+            sa_delete(TaskCompletion).where(
+                TaskCompletion.device_id == device_id,
+                TaskCompletion.item_id.in_(deleted_ids),  # type: ignore[union-attr]
+            )
         )
-        for comp in self.session.exec(comp_stmt).all():
-            self.session.delete(comp)
-        for row in rows:
-            self.session.delete(row)
+        self.session.exec(
+            sa_delete(CapturedItem).where(
+                CapturedItem.device_id == device_id,
+                CapturedItem.id.in_(deleted_ids),  # type: ignore[union-attr]
+            )
+        )
         self.session.commit()
         return len(rows)

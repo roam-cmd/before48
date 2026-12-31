@@ -1,4 +1,7 @@
-from fastapi import FastAPI, Request, status
+from collections.abc import AsyncIterator, Awaitable, Callable
+from contextlib import asynccontextmanager
+
+from fastapi import FastAPI, Request, Response, status
 from fastapi.middleware.gzip import GZipMiddleware
 from fastapi.responses import JSONResponse
 from slowapi.errors import RateLimitExceeded
@@ -8,12 +11,21 @@ from app.core.config import get_settings
 from app.core.rate_limit import limiter
 from app.routers import analytics, auth, health, items, sync
 from app.schemas.item import ApiErrorResponse
+from app.services.email_service import close_email_client
 from app.services.storage_service import ImageTooLargeError, InvalidImageError
 from app.services.vision import (
     AllVisionProvidersFailedError,
     NonRetryableVisionError,
     VisionConfigurationError,
 )
+from app.services.vision._http import close_vision_http_client
+
+
+@asynccontextmanager
+async def _lifespan(_app: FastAPI) -> AsyncIterator[None]:
+    yield
+    close_email_client()
+    await close_vision_http_client()
 
 
 def _error_response(
@@ -26,10 +38,24 @@ def _error_response(
 def create_app() -> FastAPI:
     """Create and configure the DropDate headless FastAPI application."""
     settings = get_settings()
-    app = FastAPI(title=settings.app_name, version="0.1.0")
+    app = FastAPI(title=settings.app_name, version="0.1.0", lifespan=_lifespan)
     app.state.limiter = limiter
     app.add_middleware(GZipMiddleware, minimum_size=512)
     app.add_middleware(SlowAPIMiddleware)
+
+    @app.middleware("http")
+    async def security_headers_middleware(
+        request: Request,
+        call_next: Callable[[Request], Awaitable[Response]],
+    ) -> Response:
+        response = await call_next(request)
+        response.headers.setdefault("X-Content-Type-Options", "nosniff")
+        response.headers.setdefault("X-Frame-Options", "DENY")
+        response.headers.setdefault("Referrer-Policy", "no-referrer")
+        path = request.url.path
+        if path.startswith("/api/v1/auth") or path.startswith("/api/v1/sync"):
+            response.headers.setdefault("Cache-Control", "no-store")
+        return response
 
     @app.exception_handler(RateLimitExceeded)
     async def rate_limit_handler(request: Request, exc: RateLimitExceeded) -> JSONResponse:

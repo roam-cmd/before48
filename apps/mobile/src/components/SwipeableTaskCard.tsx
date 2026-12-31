@@ -24,8 +24,9 @@ interface SwipeableTaskCardProps {
 
 const SWIPE_TRIGGER_PX = 64;
 const SWIPE_MAX_PX = 108;
+const NOOP = (): void => undefined;
 
-export function SwipeableTaskCard({
+function SwipeableTaskCardComponent({
   item,
   imageSource,
   selectionMode = false,
@@ -156,15 +157,17 @@ export function SwipeableTaskCard({
           onLongPress={onLongPress}
           onPressThumb={onPressThumb}
           onStartTimer={onStartTimer}
-          onExportIcs={() => undefined}
-          onOpenCancelUrl={() => undefined}
-          onToggleCanceled={() => undefined}
+          onExportIcs={NOOP}
+          onOpenCancelUrl={NOOP}
+          onToggleCanceled={NOOP}
           onToggleCompleted={onToggleCompleted}
         />
       </Animated.View>
     </View>
   );
 }
+
+export const SwipeableTaskCard = React.memo(SwipeableTaskCardComponent);
 
 const styles = StyleSheet.create({
   wrapper: {

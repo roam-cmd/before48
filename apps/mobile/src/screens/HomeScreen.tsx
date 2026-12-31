@@ -51,7 +51,7 @@ import type { RootStackParamList } from "../navigation/types";
 import { exportItemIcs } from "../services/icsExportService";
 import {
   deleteLocalProof,
-  getLocalProofUri,
+  listAllLocalProofUris,
   saveLocalProof,
 } from "../services/localProofStorage";
 import {
@@ -259,14 +259,29 @@ export function HomeScreen({ navigation }: Props): React.JSX.Element {
         setTutorialOpen(true);
       }
 
+      const proofUris = listAllLocalProofUris();
       const localMap: Record<string, ProofImageSource> = {};
       for (const item of listResult.items) {
-        const uri = getLocalProofUri(item.id);
+        const uri = proofUris[item.id];
         if (uri) {
           localMap[item.id] = { uri };
         }
       }
-      setImageSources(localMap);
+      setImageSources((prev) => {
+        const prevKeys = Object.keys(prev);
+        const nextKeys = Object.keys(localMap);
+        if (prevKeys.length !== nextKeys.length) {
+          return localMap;
+        }
+        for (const key of nextKeys) {
+          const prevEntry = prev[key];
+          const nextEntry = localMap[key];
+          if (!prevEntry || !("uri" in prevEntry) || !("uri" in nextEntry) || prevEntry.uri !== nextEntry.uri) {
+            return localMap;
+          }
+        }
+        return prev;
+      });
     } catch (err) {
       const message =
         err instanceof Error ? err.message : "Could not load items from the server.";
