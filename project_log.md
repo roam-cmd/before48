@@ -872,3 +872,4 @@
 - **Files:** `README.md`.
 - **Verification:** Documentation-only update reviewed for accuracy against codebase.
 - **2027-01-01 (README refinement):** Added the minimal human-directed, AI-assisted development 1-liner to `README.md` (`About` section) and removed all em-dashes (`—`) across `README.md`.
+- **2027-01-01 (Expose `.agents/rules/`):** Whitelisted `.agents/rules/**` in `.gitignore` while keeping any other `.agents/*` entries ignored, and updated `core-rules.md`, `ota-update.md`, and `runbook-maintenance.md` to match the `apps/mobile` + `apps/api` monorepo layout.

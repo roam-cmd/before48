@@ -12,7 +12,9 @@ __pycache__/
 .ruff_cache/
 apps/api/.pytest_cache/
 apps/api/.ruff_cache/
-.agents
+.agents/*
+!.agents/rules/
+!.agents/rules/**
 
 # Local storage & test DBs
 uploads/
