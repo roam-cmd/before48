@@ -26,12 +26,12 @@ I built **Before48: Scheduler** to replace my own messy, task-and-event-driven n
 
 Before48 is a fast, **local-first Android utility** (with optional multi-device cloud sync) designed to catch everything *before* the 48-hour cutoff:
 
-- **Events → One-Tap `.ics` Export:** Snap a photo or upload a screenshot of a schedule or flyer (or add it manually) and export it straight into Google Calendar, Samsung Calendar, or Outlook.
-- **Free Trial / Renewal → Kill Switch:** Track upcoming subscription charges with an editable cancellation link and a customizable local push alert (48 hours by default) before you get billed.
-- **Sectioned, Swipeable Tasks, Sub-Tasks & Focus Timer:** Group tasks into *Missed · Broken Chain*, *Linked to Events*, *Daily*, *Weekly*, *Monthly & Yearly*, and *One-Time*. Swipe right to mark Done, swipe left to undo, or launch a **persistent Focus Timer** that stays pinned in your Android notification drawer even on low-RAM phones.
-- **Multi-Item AI Extraction (BYOK):** Upload a full checklist or multi-event schedule and review all detected items in one batch sheet before saving. Bring your own **Gemini**, **OpenAI**, or **OpenRouter** API key (stored strictly in Android Keystore)—or skip AI keys completely and use **Manual Mode** 100% offline.
-- **Progress Dashboard:** Track daily completions, streaks, weekly completion rate, a 12-week Mon–Sun activity heatmap, and a 7-day **Done vs. Missed** bar chart.
-- **Optional Multi-Device Cloud Sync:** Works 100% offline out of the box with local SQLite, or create an account (with strong password safeguards) to sync events, tasks, and completion history across devices via the hosted **Render + Neon** backend—or point to your own self-hosted `apps/api` instance under *Advanced*. BYOK AI keys and proof screenshots always stay strictly on-device.
+- **Events → One-Tap `.ics` Export & Attendance:** Snap a photo or upload a screenshot of a schedule or flyer (or add it manually) and export it straight into Google Calendar, Samsung Calendar, or Outlook. Mark past events as **Attended / Happened** to archive them into a collapsible *Past / Attended* section with green calendar markers.
+- **Free Trial / Renewal → Kill Switch:** Track upcoming subscription charges with an editable cancellation link and a customizable high-priority local push alert (48 hours by default) before you get billed. Settle bills with **Mark Paid** (one-time, archived into a collapsible *Paid* section) or **Paid (Next Cycle)** (recurring bills, automatically advancing the charge date and next alert), both with Undo.
+- **Sectioned, Swipeable Tasks, Sub-Tasks & Focus Timer:** Group tasks into *Missed · Broken Chain* (recurring only), *Linked to Events*, *Daily*, *Weekly*, *Monthly & Yearly*, and *One-Time* (overdue one-time tasks stay labeled *Overdue* with a 1-tap **Move to Today** pill). Tree-branch lines appear only for explicitly linked sub-tasks/events, and nested child tasks surface missed/overdue warnings immediately. Swipe right to mark Done, swipe left to undo, or launch a **persistent Focus Timer** pinned in your Android notification drawer. Completed one-time tasks sit in *One-Time Done* (with **Undo** on Clear and **Recently Deleted** restore) and auto-clean after 30 days while preserving heatmap history.
+- **Multi-Item AI Extraction (BYOK):** Upload a full checklist or multi-event schedule and review all detected items in one batch sheet before saving. Bring your own **Gemini**, **OpenAI**, or **OpenRouter** API key (stored strictly in Android Keystore) with built-in **Test Key** and **Detect Model** tools—or skip AI keys completely and use **Manual Mode** 100% offline.
+- **Progress Dashboard & Smart Notifications:** Track daily completions, streaks, weekly completion rate, a 12-week Mon–Sun activity heatmap (dark-brown-to-white **Done** gradient; solid **red** only on zero-done missed days), and a 7-day **Done vs. Missed** bar chart. Includes a **9:00 AM "Missed Yesterday" recap**, **6:00 PM daily reset reminder**, and automatic reconciliation of missing Kill Switch, Event, and Deadline heads-up alerts after syncs or restarts.
+- **Optional Cloud Sync & Offline Backups:** Works 100% offline out of the box with local SQLite and **Offline JSON Backup Export / Import**, or create an account with **Brevo 6-digit email verification (OTP)** and **Forgot Password OTP** to sync across devices using incremental delta sync, timestamped deletion tombstones, and gzip-compressed responses via the hosted **Render + Neon** backend—or point to your own self-hosted `apps/api` instance under *Advanced*. BYOK AI keys and proof screenshots always stay strictly on-device.
 
 ### What's Currently Lacking
 
@@ -45,8 +45,8 @@ Before48 is a fast, **local-first Android utility** (with optional multi-device 
 ## Tech Stack
 
 - **Mobile App (`apps/mobile/`):** React Native, TypeScript, Expo SDK 58, SQLite (`expo-sqlite`), Android Keystore (`expo-secure-store`), EAS Build & OTA Updates (`expo-updates`)
-- **Cloud Sync & Accounts API (`apps/api/`):** FastAPI (Python 3.12+, `uv`), Pydantic v2, SQLModel, PostgreSQL (Neon), Alembic
-- **Infrastructure & Testing:** Render (`render.yaml` Docker Blueprint), Neon Serverless Postgres, Docker Compose, Nginx TLS reverse proxy, Vitest, ESLint, Pytest, Ruff
+- **Cloud Sync & Accounts API (`apps/api/`):** FastAPI (Python 3.12+, `uv`), Pydantic v2, SQLModel, PostgreSQL (Neon), Alembic, optional Brevo HTTP API (6-digit email OTP verification & password reset)
+- **Infrastructure & Testing:** Render (`render.yaml` non-root Docker Blueprint with proxy headers & connection pooling), Neon Serverless Postgres, Docker Compose, Nginx TLS reverse proxy, Vitest, ESLint, Pytest, Ruff
 
 ---
 
@@ -59,8 +59,8 @@ Before48 is a fast, **local-first Android utility** (with optional multi-device 
 | `@react-navigation/native` & `native-stack` | Native stack screen navigation |
 | `expo-sqlite` | Local-first on-device relational database (`captured_items`, `task_completions`, sync tombstones) |
 | `expo-secure-store` | Hardware-backed Android Keystore encryption for BYOK AI keys, JWT sessions, and active timer state |
-| `expo-notifications` | Local 48h Kill Switch alerts, 3-day Event reminders, daily reset summaries, and sticky Focus Timer drawer notifications |
-| `expo-updates` | Consent-based Over-The-Air (OTA) JS/UI updates with in-app "What's New" prompt |
+| `expo-notifications` | High-priority Kill Switch alerts, 3-day Event reminders, 9 AM Missed Yesterday recap, daily reset summaries, and sticky Focus Timer drawer notifications |
+| `expo-updates` | Consent-based Over-The-Air (OTA) JS/UI updates with in-app "What's New" prompt and friendly offline error messages |
 | `expo-image-picker` & `expo-file-system` | Camera capture, screenshot uploads, and private on-device proof image storage |
 | `expo-sharing` | One-tap sharing of generated `.ics` calendar files |
 | `expo-crypto` | UUID generation for offline-first records |
@@ -77,7 +77,7 @@ Before48 is a fast, **local-first Android utility** (with optional multi-device 
 | `sqlmodel` & `psycopg` | PostgreSQL ORM models and database driver |
 | `alembic` | Versioned database schema migrations |
 | `pydantic` & `pydantic-settings` | Strict 1:1 request/response contracts and environment config |
-| `httpx` | Async HTTP client for Vision LLM failover adapters |
+| `httpx` | Pooled HTTP clients for Vision LLM failover adapters and optional Brevo OTP email delivery |
 | `slowapi` | Per-endpoint request rate limiting |
 | `pytest` / `pytest-asyncio` / `ruff` | Backend test suite and linting |
 

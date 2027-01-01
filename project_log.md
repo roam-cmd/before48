@@ -866,3 +866,8 @@
   - **SecureStore In-Memory Caching (`services/secureStorage.ts`):** Added write-through memory caches for `apiBaseUrlOverride`, `notificationMap`, and `acknowledgedMissedTaskIds` to cut repeated Android Keystore decrypt/JSON parse IPC calls.
   - **Zero-Churn Analytics & Rendering (`services/localDb.ts`, `services/notificationService.ts`, `components/SwipeableTaskCard.tsx`):** Precomputed the 84-day heatmap descriptor array once in `dbGetAnalytics()` (cutting `84×N` `Date` allocations and date-key formatting to 84 total), evaluated notification schedule plans once per item in `syncAllScheduledItemNotifications()`, hoisted `NOOP` handler, and wrapped `SwipeableTaskCard` in `React.memo`.
 - **Verification:** `ruff check .` (0 errors), `pytest -v` (31/31 passed), `tsc --noEmit` (0 errors), `eslint .` (0 errors), `vitest run` (29/29 passed), `npx expo export --platform android` (1546 modules), `docker compose config` & `--profile prod` (OK).
+
+## 2027-01-01 — Update README.md
+- **Changes:** Synced `README.md` with features and optimizations through `v1.0.30` (Event Attended archive, Kill Switch Mark Paid / Paid Next Cycle, 30-day One-Time Done auto-delete + Undo + Recently Deleted, Move to Today, overdue one-time behavior, 9 AM Missed Yesterday recap, single-red zero-done heatmap, Brevo 6-digit OTP verification/password reset, delta sync + tombstones + offline JSON backups, Test Key / Detect Model, friendly offline update errors, non-root Docker, pooled `httpx` clients).
+- **Files:** `README.md`.
+- **Verification:** Documentation-only update reviewed for accuracy against codebase.
