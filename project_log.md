@@ -871,3 +871,4 @@
 - **Changes:** Synced `README.md` with features and optimizations through `v1.0.30` (Event Attended archive, Kill Switch Mark Paid / Paid Next Cycle, 30-day One-Time Done auto-delete + Undo + Recently Deleted, Move to Today, overdue one-time behavior, 9 AM Missed Yesterday recap, single-red zero-done heatmap, Brevo 6-digit OTP verification/password reset, delta sync + tombstones + offline JSON backups, Test Key / Detect Model, friendly offline update errors, non-root Docker, pooled `httpx` clients).
 - **Files:** `README.md`.
 - **Verification:** Documentation-only update reviewed for accuracy against codebase.
+- **2027-01-01 (README refinement):** Added the minimal human-directed, AI-assisted development 1-liner to `README.md` (`About` section) and removed all em-dashes (`—`) across `README.md`.

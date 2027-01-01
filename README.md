@@ -16,11 +16,13 @@
 </p>
 
 > [!WARNING]
-> **Early-Stage Disclaimer:** Before48 is under active personal development and has **not been thoroughly tested** across all Android devices, OS versions, or edge cases yet. Expect occasional bugs or breaking changes—avoid relying on it as your sole backup for mission-critical deadlines or billing alerts.
+> **Early-Stage Disclaimer:** Before48 is under active personal development and has **not been thoroughly tested** across all Android devices, OS versions, or edge cases yet. Expect occasional bugs or breaking changes, so avoid relying on it as your sole backup for mission-critical deadlines or billing alerts.
 
 ---
 
 ## About
+
+*Built via human-directed, AI-assisted development, combining explicit architecture rules, strict 1:1 runtime schema validation, automated test suites, and real-device Android testing.*
 
 I built **Before48: Scheduler** to replace my own messy, task-and-event-driven notes in Google Keep and forgotten screenshots sitting in my phone gallery: concert flyers, class schedules, daily habit checklists, and "your 7-day free trial ends next Tuesday" emails.
 
@@ -29,9 +31,9 @@ Before48 is a fast, **local-first Android utility** (with optional multi-device 
 - **Events → One-Tap `.ics` Export & Attendance:** Snap a photo or upload a screenshot of a schedule or flyer (or add it manually) and export it straight into Google Calendar, Samsung Calendar, or Outlook. Mark past events as **Attended / Happened** to archive them into a collapsible *Past / Attended* section with green calendar markers.
 - **Free Trial / Renewal → Kill Switch:** Track upcoming subscription charges with an editable cancellation link and a customizable high-priority local push alert (48 hours by default) before you get billed. Settle bills with **Mark Paid** (one-time, archived into a collapsible *Paid* section) or **Paid (Next Cycle)** (recurring bills, automatically advancing the charge date and next alert), both with Undo.
 - **Sectioned, Swipeable Tasks, Sub-Tasks & Focus Timer:** Group tasks into *Missed · Broken Chain* (recurring only), *Linked to Events*, *Daily*, *Weekly*, *Monthly & Yearly*, and *One-Time* (overdue one-time tasks stay labeled *Overdue* with a 1-tap **Move to Today** pill). Tree-branch lines appear only for explicitly linked sub-tasks/events, and nested child tasks surface missed/overdue warnings immediately. Swipe right to mark Done, swipe left to undo, or launch a **persistent Focus Timer** pinned in your Android notification drawer. Completed one-time tasks sit in *One-Time Done* (with **Undo** on Clear and **Recently Deleted** restore) and auto-clean after 30 days while preserving heatmap history.
-- **Multi-Item AI Extraction (BYOK):** Upload a full checklist or multi-event schedule and review all detected items in one batch sheet before saving. Bring your own **Gemini**, **OpenAI**, or **OpenRouter** API key (stored strictly in Android Keystore) with built-in **Test Key** and **Detect Model** tools—or skip AI keys completely and use **Manual Mode** 100% offline.
+- **Multi-Item AI Extraction (BYOK):** Upload a full checklist or multi-event schedule and review all detected items in one batch sheet before saving. Bring your own **Gemini**, **OpenAI**, or **OpenRouter** API key (stored strictly in Android Keystore) with built-in **Test Key** and **Detect Model** tools, or skip AI keys completely and use **Manual Mode** 100% offline.
 - **Progress Dashboard & Smart Notifications:** Track daily completions, streaks, weekly completion rate, a 12-week Mon–Sun activity heatmap (dark-brown-to-white **Done** gradient; solid **red** only on zero-done missed days), and a 7-day **Done vs. Missed** bar chart. Includes a **9:00 AM "Missed Yesterday" recap**, **6:00 PM daily reset reminder**, and automatic reconciliation of missing Kill Switch, Event, and Deadline heads-up alerts after syncs or restarts.
-- **Optional Cloud Sync & Offline Backups:** Works 100% offline out of the box with local SQLite and **Offline JSON Backup Export / Import**, or create an account with **Brevo 6-digit email verification (OTP)** and **Forgot Password OTP** to sync across devices using incremental delta sync, timestamped deletion tombstones, and gzip-compressed responses via the hosted **Render + Neon** backend—or point to your own self-hosted `apps/api` instance under *Advanced*. BYOK AI keys and proof screenshots always stay strictly on-device.
+- **Optional Cloud Sync & Offline Backups:** Works 100% offline out of the box with local SQLite and **Offline JSON Backup Export / Import**, or create an account with **Brevo 6-digit email verification (OTP)** and **Forgot Password OTP** to sync across devices using incremental delta sync, timestamped deletion tombstones, and gzip-compressed responses via the hosted **Render + Neon** backend, or point to your own self-hosted `apps/api` instance under *Advanced*. BYOK AI keys and proof screenshots always stay strictly on-device.
 
 ### What's Currently Lacking
 
@@ -99,7 +101,7 @@ cd apps/api && uv sync && uv run uvicorn app.main:app --host 0.0.0.0 --port 8000
 ### Can Someone With the Source Code Overwrite Existing Installed Apps?
 **No.** Having the public source code does **not** grant permission to push updates to or overwrite existing installations of Before48:
 - **OTA Updates (`expo-updates`)** are locked to the original owner's Expo account and `projectId`.
-- **APK Updates** are cryptographically verified by Android—only builds signed with the original private Android Keystore can update an existing `com.before48.scheduler` install in place.
+- **APK Updates** are cryptographically verified by Android; only builds signed with the original private Android Keystore can update an existing `com.before48.scheduler` install in place.
 
 **What you *can* do:** Fork or clone this repository, update `owner`, `extra.eas.projectId`, and `android.package` in [`apps/mobile/app.json`](apps/mobile/app.json), and build your own independent `.apk` following [runbook.md](runbook.md).
 
