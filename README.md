@@ -24,7 +24,7 @@
 
 *Built via human-directed, AI-assisted development, combining explicit architecture rules, strict 1:1 runtime schema validation, automated test suites, and real-device Android testing.*
 
-I built **Before48: Scheduler** to replace my own messy, task-and-event-driven notes in Google Keep and forgotten screenshots sitting in my phone gallery: concert flyers, class schedules, daily habit checklists, and "your 7-day free trial ends next Tuesday" emails.
+**Before48: Scheduler** came into existence to replace my own messy, task-and-event-driven notes in Google Keep and forgotten screenshots sitting in my phone gallery: concert flyers, class schedules, daily habit checklists, and "your 7-day free trial ends next Tuesday" emails.
 
 Before48 is a fast, **local-first Android utility** (with optional multi-device cloud sync) designed to catch everything *before* the 48-hour cutoff:
 
